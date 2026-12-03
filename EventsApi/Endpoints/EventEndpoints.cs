@@ -1,3 +1,4 @@
+using EventsApi.Exceptions;
 using EventsApi.Filters;
 using EventsApi.Models;
 using EventsApi.Services;
@@ -61,8 +62,10 @@ public static class EventEndpoints
     /// <returns>HTTP 200 с событием, либо HTTP 404, если событие не найдено</returns>
     private static async Task<IResult> GetEventById(Guid id, IEventService service, CancellationToken ct)
     {
-        var @event = await service.GetByIdAsync(id, ct);
-        return @event is null ? Results.NotFound() : Results.Ok(EventResponse.FromEvent(@event));
+        var @event = await service.GetByIdAsync(id, ct)
+            ?? throw new NotFoundException($"Событие с идентификатором {id} не найдено!");
+
+        return Results.Ok(EventResponse.FromEvent(@event));
     }
 
     /// <summary>
@@ -88,8 +91,10 @@ public static class EventEndpoints
     /// <returns>HTTP 200 с обновлённым событием, HTTP 404, если событие не найдено, либо HTTP 400 при ошибке валидации</returns>
     private static async Task<IResult> UpdateEvent(Guid id, EventDto dto, IEventService service, CancellationToken ct)
     {
-        var updated = await service.UpdateAsync(id, dto, ct);
-        return updated is null ? Results.NotFound() : Results.Ok(EventResponse.FromEvent(updated));
+        var updated = await service.UpdateAsync(id, dto, ct)
+            ?? throw new NotFoundException($"Событие с идентификатором {id} не найдено!");
+
+        return Results.Ok(EventResponse.FromEvent(updated));
     }
 
     /// <summary>
@@ -102,6 +107,12 @@ public static class EventEndpoints
     private static async Task<IResult> DeleteEvent(Guid id, IEventService service, CancellationToken ct)
     {
         var deleted = await service.DeleteAsync(id, ct);
-        return deleted ? Results.NoContent() : Results.NotFound();
+
+        if (!deleted)
+        {
+            throw new NotFoundException($"Событие с идентификатором {id} не найдено!");
+        }
+
+        return Results.NoContent();
     }
 }

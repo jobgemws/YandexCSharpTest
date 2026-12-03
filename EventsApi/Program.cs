@@ -1,4 +1,5 @@
 using EventsApi.Endpoints;
+using EventsApi.Middleware;
 using EventsApi.Services;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -16,7 +17,11 @@ builder.Services.AddSwaggerGen(options =>
 
 var app = builder.Build();
 
-app.UseExceptionHandler();
+// Глобальная обработка необработанных исключений (единый JSON-ответ Problem Details)
+app.UseMiddleware<ExceptionHandlingMiddleware>();
+
+// Единообразные Problem Details-ответы для статус-кодов без тела
+// (например, 404 для несуществующего маршрута)
 app.UseStatusCodePages();
 
 app.MapEventEndpoints();

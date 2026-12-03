@@ -22,7 +22,12 @@ public class ValidationFilter<T> : IEndpointFilter
 
         if (dto is null)
         {
-            return Results.BadRequest(new { error = $"Требуется тело запроса типа {typeof(T).Name}!" });
+            var missingBodyErrors = new Dictionary<string, string[]>
+            {
+                [typeof(T).Name] = [$"Требуется тело запроса типа {typeof(T).Name}!"],
+            };
+
+            return Results.ValidationProblem(missingBodyErrors, title: "Некорректный запрос!");
         }
 
         var validationResults = new List<ValidationResult>();
