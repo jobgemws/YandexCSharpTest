@@ -42,14 +42,18 @@ public static class EventEndpoints
     }
 
     /// <summary>
-    /// Возвращает список всех событий
+    /// Возвращает список событий с необязательной фильтрацией
     /// </summary>
+    /// <param name="filter">Параметры фильтрации: поиск по названию и диапазон дат</param>
     /// <param name="service">Сервис событий</param>
     /// <param name="ct">Токен отмены запроса</param>
     /// <returns>HTTP 200 со списком событий</returns>
-    private static async Task<IResult> GetAllEvents(IEventService service, CancellationToken ct)
+    private static async Task<IResult> GetAllEvents(
+        [AsParameters] EventFilter filter,
+        IEventService service,
+        CancellationToken ct)
     {
-        var events = await service.GetAllAsync(ct);
+        var events = await service.GetAllAsync(filter, ct);
         return Results.Ok(events.Select(EventResponse.FromEvent));
     }
 

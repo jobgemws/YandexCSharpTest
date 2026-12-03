@@ -11,15 +11,50 @@ public class EventService : IEventService
     private readonly ConcurrentDictionary<Guid, Event> _events = new();
 
     /// <summary>
-    /// Возвращает список всех событий, отсортированный по времени начала
+    /// Возвращает список событий, отсортированный по времени начала.
+    /// Если заданы параметры фильтрации, они применяются совместно (логическое И):
+    /// поиск по названию без учёта регистра, начало не раньше <see cref="EventFilter.From"/>
+    /// и окончание не позже <see cref="EventFilter.To"/>
     /// </summary>
+    /// <param name="filter">Параметры фильтрации. Если не заданы, возвращаются все события</param>
     /// <param name="cancellationToken">Токен отмены</param>
-    /// <returns>Список событий</returns>
-    public Task<IReadOnlyList<Event>> GetAllAsync(CancellationToken cancellationToken = default)
+    /// <returns>Отфильтрованный список событий</returns>
+    public Task<IReadOnlyList<Event>> GetAllAsync(
+        EventFilter? filter = null,
+        CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        IReadOnlyList<Event> events = _events.Values
+        IEnumerable<Event> query = _events.Values;
+
+        if (filter is not null)
+        {
+            // Поиск по названию: частичное совпадение без учёта регистра
+            if (!string.IsNullOrWhiteSpace(filter.Title))
+            {
+                var title = filter.Title.Trim();
+
+                query = query.Where(e => e.Title.Contains(title, StringComparison.OrdinalIgnoreCase));
+            }
+
+            // Начало события не раньше указанной даты
+            if (filter.From is { } from)
+            {
+                var fromUtc = from.ToUtc();
+
+                query = query.Where(e => e.StartAt.ToUtc() >= fromUtc);
+            }
+
+            // Окончание события не позже указанной даты
+            if (filter.To is { } to)
+            {
+                var toUtc = to.ToUtc();
+
+                query = query.Where(e => e.EndAt.ToUtc() <= toUtc);
+            }
+        }
+
+        IReadOnlyList<Event> events = query
             .OrderBy(e => e.StartAt.ToUtc())
             .ToList();
 

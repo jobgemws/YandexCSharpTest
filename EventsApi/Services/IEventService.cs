@@ -8,11 +8,14 @@ namespace EventsApi.Services;
 public interface IEventService
 {
     /// <summary>
-    /// Возвращает список всех событий
+    /// Возвращает список всех событий, при необходимости отфильтрованный по названию и диапазону дат
     /// </summary>
+    /// <param name="filter">Параметры фильтрации. Если не заданы, возвращаются все события</param>
     /// <param name="cancellationToken">Токен отмены</param>
-    /// <returns>Список событий</returns>
-    Task<IReadOnlyList<Event>> GetAllAsync(CancellationToken cancellationToken = default);
+    /// <returns>Отфильтрованный список событий, отсортированный по времени начала</returns>
+    Task<IReadOnlyList<Event>> GetAllAsync(
+        EventFilter? filter = null,
+        CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Возвращает событие по идентификатору
