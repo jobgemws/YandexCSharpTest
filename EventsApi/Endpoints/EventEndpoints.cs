@@ -19,7 +19,8 @@ public static class EventEndpoints
         var group = app.MapGroup("/events");
 
         group.MapGet("/", GetAllEvents)
-            .Produces<IEnumerable<EventResponse>>(StatusCodes.Status200OK);
+            .Produces<PaginatedResult<EventResponse>>(StatusCodes.Status200OK)
+            .ProducesValidationProblem();
 
         group.MapGet("/{id:guid}", GetEventById)
             .Produces<EventResponse>(StatusCodes.Status200OK)
@@ -42,19 +43,42 @@ public static class EventEndpoints
     }
 
     /// <summary>
-    /// Возвращает список событий с необязательной фильтрацией
+    /// Возвращает страницу событий с необязательной фильтрацией
     /// </summary>
     /// <param name="filter">Параметры фильтрации: поиск по названию и диапазон дат</param>
     /// <param name="service">Сервис событий</param>
     /// <param name="ct">Токен отмены запроса</param>
-    /// <returns>HTTP 200 со списком событий</returns>
+    /// <param name="page">Номер возвращаемой страницы (по умолчанию 1)</param>
+    /// <param name="pageSize">Количество элементов на странице (по умолчанию 10)</param>
+    /// <returns>HTTP 200 со страницей событий и метаданными пагинации, либо HTTP 400 при некорректных параметрах пагинации</returns>
     private static async Task<IResult> GetAllEvents(
         [AsParameters] EventFilter filter,
         IEventService service,
-        CancellationToken ct)
+        CancellationToken ct,
+        int page = 1,
+        int pageSize = 10)
     {
-        var events = await service.GetAllAsync(filter, ct);
-        return Results.Ok(events.Select(EventResponse.FromEvent));
+        var paginationErrors = new Dictionary<string, string[]>();
+
+        if (page < 1)
+        {
+            paginationErrors["page"] = ["Поле page должно быть не меньше 1!"];
+        }
+
+        if (pageSize < 1)
+        {
+            paginationErrors["pageSize"] = ["Поле pageSize должно быть не меньше 1!"];
+        }
+
+        if (paginationErrors.Count > 0)
+        {
+            return Results.ValidationProblem(
+                paginationErrors,
+                title: "Один или несколько параметров не прошли валидацию!");
+        }
+
+        var result = await service.GetAllAsync(filter, page, pageSize, ct);
+        return Results.Ok(result.Map(EventResponse.FromEvent));
     }
 
     /// <summary>

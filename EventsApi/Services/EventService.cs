@@ -11,16 +11,21 @@ public class EventService : IEventService
     private readonly ConcurrentDictionary<Guid, Event> _events = new();
 
     /// <summary>
-    /// Возвращает список событий, отсортированный по времени начала.
+    /// Возвращает страницу событий, отсортированную по времени начала.
     /// Если заданы параметры фильтрации, они применяются совместно (логическое И):
     /// поиск по названию без учёта регистра, начало не раньше <see cref="EventFilter.From"/>
-    /// и окончание не позже <see cref="EventFilter.To"/>
+    /// и окончание не позже <see cref="EventFilter.To"/>.
+    /// Затем к отфильтрованному списку применяются <c>Skip</c> и <c>Take</c>
     /// </summary>
-    /// <param name="filter">Параметры фильтрации. Если не заданы, возвращаются все события</param>
+    /// <param name="filter">Параметры фильтрации. Если не заданы, фильтрация не применяется</param>
+    /// <param name="page">Номер страницы (начиная с 1)</param>
+    /// <param name="pageSize">Количество элементов на странице</param>
     /// <param name="cancellationToken">Токен отмены</param>
-    /// <returns>Отфильтрованный список событий</returns>
-    public Task<IReadOnlyList<Event>> GetAllAsync(
+    /// <returns>Страница событий вместе с общим количеством записей, удовлетворяющих фильтру</returns>
+    public Task<PaginatedResult<Event>> GetAllAsync(
         EventFilter? filter = null,
+        int page = 1,
+        int pageSize = 10,
         CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -54,11 +59,34 @@ public class EventService : IEventService
             }
         }
 
-        IReadOnlyList<Event> events = query
+        // Материализуем отфильтрованную выборку один раз: и для подсчёта общего количества,
+        // и для выборки страницы
+        var ordered = query
             .OrderBy(e => e.StartAt.ToUtc())
             .ToList();
 
-        return Task.FromResult(events);
+        var totalCount = ordered.Count;
+
+        // (page - 1) * pageSize считаем в long, чтобы не переполнить int
+        // на запросах с очень большим номером страницы
+        var skip = ((long)page - 1) * pageSize;
+
+        IReadOnlyList<Event> items = skip >= totalCount
+            ? []
+            : ordered
+                .Skip((int)skip)
+                .Take(pageSize)
+                .ToList();
+
+        var result = new PaginatedResult<Event>
+        {
+            TotalCount = totalCount,
+            Items = items,
+            Page = page,
+            PageSize = pageSize,
+        };
+
+        return Task.FromResult(result);
     }
 
     /// <summary>

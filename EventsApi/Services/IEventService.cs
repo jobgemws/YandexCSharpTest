@@ -8,13 +8,17 @@ namespace EventsApi.Services;
 public interface IEventService
 {
     /// <summary>
-    /// Возвращает список всех событий, при необходимости отфильтрованный по названию и диапазону дат
+    /// Возвращает страницу событий с необязательной фильтрацией по названию и диапазону дат
     /// </summary>
-    /// <param name="filter">Параметры фильтрации. Если не заданы, возвращаются все события</param>
+    /// <param name="filter">Параметры фильтрации. Если не заданы, фильтрация не применяется</param>
+    /// <param name="page">Номер страницы (начиная с 1)</param>
+    /// <param name="pageSize">Количество элементов на странице</param>
     /// <param name="cancellationToken">Токен отмены</param>
-    /// <returns>Отфильтрованный список событий, отсортированный по времени начала</returns>
-    Task<IReadOnlyList<Event>> GetAllAsync(
+    /// <returns>Страница событий вместе с общим количеством записей, удовлетворяющих фильтру</returns>
+    Task<PaginatedResult<Event>> GetAllAsync(
         EventFilter? filter = null,
+        int page = 1,
+        int pageSize = 10,
         CancellationToken cancellationToken = default);
 
     /// <summary>
