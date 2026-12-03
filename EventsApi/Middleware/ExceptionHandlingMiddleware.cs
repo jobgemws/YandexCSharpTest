@@ -1,8 +1,3 @@
-using System.ComponentModel.DataAnnotations;
-using System.Diagnostics;
-using EventsApi.Exceptions;
-using Microsoft.AspNetCore.Mvc;
-
 namespace EventsApi.Middleware;
 
 /// <summary>
@@ -88,7 +83,9 @@ public sealed class ExceptionHandlingMiddleware
     /// <param name="exception">Перехваченное исключение</param>
     private async Task WriteProblemDetailsAsync(HttpContext context, Exception exception)
     {
-        var (statusCode, title, detail) = MapException(exception);
+        var (statusCode, title, detail) = ProblemDetailsMapper.MapException(
+            exception,
+            _environment.IsDevelopment());
 
         if (statusCode >= StatusCodes.Status500InternalServerError)
         {
@@ -110,53 +107,6 @@ public sealed class ExceptionHandlingMiddleware
 
         context.Response.StatusCode = statusCode;
 
-        var problemDetails = new ProblemDetails
-        {
-            Status = statusCode,
-            Title = title,
-            Detail = detail,
-            Instance = context.Request.Path,
-        };
-
-        // Идентификатор запроса упрощает поиск ошибки в логах
-        problemDetails.Extensions["traceId"] = Activity.Current?.Id ?? context.TraceIdentifier;
-
-        await _problemDetails.WriteAsync(new ProblemDetailsContext
-        {
-            HttpContext = context,
-            ProblemDetails = problemDetails,
-        });
+        await ProblemDetailsResponse.WriteAsync(_problemDetails, context, statusCode, title, detail);
     }
-
-    /// <summary>
-    /// Сопоставляет тип исключения с HTTP-статусом, заголовком и сообщением ошибки
-    /// </summary>
-    /// <param name="exception">Перехваченное исключение</param>
-    /// <returns>Кортеж из HTTP-статуса, заголовка и сообщения об ошибке</returns>
-    private (int StatusCode, string Title, string Detail) MapException(Exception exception) => exception switch
-    {
-        NotFoundException => (
-            StatusCodes.Status404NotFound,
-            "Ресурс не найден",
-            exception.Message),
-
-        ValidationException => (
-            StatusCodes.Status400BadRequest,
-            "Ошибка валидации",
-            exception.Message),
-
-        BadHttpRequestException badRequest => (
-            badRequest.StatusCode,
-            "Некорректный запрос",
-            badRequest.Message),
-
-        // Непредвиденные ошибки: детали показываем только в development,
-        // чтобы не раскрывать внутреннее устройство приложения
-        _ => (
-            StatusCodes.Status500InternalServerError,
-            "Внутренняя ошибка сервера",
-            _environment.IsDevelopment()
-                ? exception.Message
-                : "Произошла непредвиденная ошибка. Повторите попытку позднее."),
-    };
 }

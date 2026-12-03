@@ -11,6 +11,11 @@ namespace EventsApi.Endpoints;
 public static class EventEndpoints
 {
     /// <summary>
+    /// Максимально допустимый размер страницы
+    /// </summary>
+    private const int MaxPageSize = 100;
+
+    /// <summary>
     /// Регистрирует эндпоинты событий по маршруту <c>/events</c>
     /// </summary>
     /// <param name="app">Строитель маршрутов приложения</param>
@@ -24,7 +29,7 @@ public static class EventEndpoints
 
         group.MapGet("/{id:guid}", GetEventById)
             .Produces<EventResponse>(StatusCodes.Status200OK)
-            .Produces(StatusCodes.Status404NotFound);
+            .ProducesProblem(StatusCodes.Status404NotFound);
 
         group.MapPost("/", CreateEvent)
             .AddEndpointFilter<ValidationFilter<EventDto>>()
@@ -34,12 +39,12 @@ public static class EventEndpoints
         group.MapPut("/{id:guid}", UpdateEvent)
             .AddEndpointFilter<ValidationFilter<EventDto>>()
             .Produces<EventResponse>(StatusCodes.Status200OK)
-            .Produces(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesValidationProblem();
 
         group.MapDelete("/{id:guid}", DeleteEvent)
             .Produces(StatusCodes.Status204NoContent)
-            .Produces(StatusCodes.Status404NotFound);
+            .ProducesProblem(StatusCodes.Status404NotFound);
     }
 
     /// <summary>
@@ -49,7 +54,7 @@ public static class EventEndpoints
     /// <param name="service">Сервис событий</param>
     /// <param name="ct">Токен отмены запроса</param>
     /// <param name="page">Номер возвращаемой страницы (по умолчанию 1)</param>
-    /// <param name="pageSize">Количество элементов на странице (по умолчанию 10)</param>
+    /// <param name="pageSize">Количество элементов на странице (по умолчанию 10, максимум 100)</param>
     /// <returns>HTTP 200 со страницей событий и метаданными пагинации, либо HTTP 400 при некорректных параметрах пагинации</returns>
     private static async Task<IResult> GetAllEvents(
         [AsParameters] EventFilter filter,
@@ -68,6 +73,10 @@ public static class EventEndpoints
         if (pageSize < 1)
         {
             paginationErrors["pageSize"] = ["Поле pageSize должно быть не меньше 1!"];
+        }
+        else if (pageSize > MaxPageSize)
+        {
+            paginationErrors["pageSize"] = [$"Поле pageSize должно быть не больше {MaxPageSize}!"];
         }
 
         if (paginationErrors.Count > 0)

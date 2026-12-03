@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.ComponentModel.DataAnnotations;
 using EventsApi.Models;
 
 namespace EventsApi.Services;
@@ -109,9 +110,13 @@ public class EventService : IEventService
     /// <param name="dto">Данные события для создания</param>
     /// <param name="cancellationToken">Токен отмены</param>
     /// <returns>Созданное событие</returns>
+    /// <exception cref="ValidationException">Данные события не прошли валидацию</exception>
     public Task<Event> CreateAsync(EventDto dto, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
+
+        // Защитная валидация: сервис не полагается только на фильтр эндпоинта
+        Validate(dto);
 
         var @event = new Event
         {
@@ -134,8 +139,11 @@ public class EventService : IEventService
     /// <param name="dto">Новые данные события</param>
     /// <param name="cancellationToken">Токен отмены</param>
     /// <returns>Обновлённое событие либо <see langword="null"/>, если оно не найдено</returns>
+    /// <exception cref="ValidationException">Данные события не прошли валидацию</exception>
     public Task<Event?> UpdateAsync(Guid id, EventDto dto, CancellationToken cancellationToken = default)
     {
+        Validate(dto);
+
         while (true)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -175,5 +183,27 @@ public class EventService : IEventService
         cancellationToken.ThrowIfCancellationRequested();
 
         return Task.FromResult(_events.TryRemove(id, out _));
+    }
+
+    /// <summary>
+    /// Проверяет данные события по правилам валидации <see cref="EventDto"/>.
+    /// Вызывается сервисом на случай, если вызов пришёл в обход фильтра эндпоинта
+    /// </summary>
+    /// <param name="dto">Данные события</param>
+    /// <exception cref="ValidationException">Данные события не прошли валидацию</exception>
+    private static void Validate(EventDto dto)
+    {
+        var results = new List<ValidationResult>();
+
+        if (Validator.TryValidateObject(dto, new ValidationContext(dto), results, validateAllProperties: true))
+        {
+            return;
+        }
+
+        var message = string.Join(
+            " ",
+            results.Select(r => r.ErrorMessage ?? "Некорректные данные события!"));
+
+        throw new ValidationException(message);
     }
 }
