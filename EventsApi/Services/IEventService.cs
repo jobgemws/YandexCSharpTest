@@ -15,10 +15,13 @@ public interface IEventService
     /// <param name="pageSize">Количество элементов на странице</param>
     /// <param name="cancellationToken">Токен отмены</param>
     /// <returns>Страница событий вместе с общим количеством записей, удовлетворяющих фильтру</returns>
+    /// <exception cref="Exceptions.ValidationException">
+    /// Параметры фильтрации или пагинации некорректны
+    /// </exception>
     Task<PaginatedResult<Event>> GetAllAsync(
         EventFilter? filter = null,
-        int page = 1,
-        int pageSize = 10,
+        int page = PaginationLimits.DefaultPage,
+        int pageSize = PaginationLimits.DefaultPageSize,
         CancellationToken cancellationToken = default);
 
     /// <summary>

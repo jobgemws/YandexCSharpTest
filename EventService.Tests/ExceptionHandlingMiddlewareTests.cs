@@ -1,4 +1,3 @@
-using System.ComponentModel.DataAnnotations;
 using EventsApi.Exceptions;
 using EventsApi.Middleware;
 using FluentAssertions;
@@ -50,17 +49,25 @@ public class ExceptionHandlingMiddlewareTests
     }
 
     [Fact]
-    public async Task InvokeAsync_ValidationException_Returns400()
+    public async Task InvokeAsync_ValidationException_Returns400WithFieldErrors()
     {
+        var errors = new Dictionary<string, string[]>
+        {
+            ["Title"] = ["Поле Title обязательно для заполнения!"],
+        };
         var (middleware, context, problemDetails) = Create(
-            _ => throw new ValidationException("Некорректные данные!"));
+            _ => throw new ValidationException(errors));
+        context.Request.Path = "/events";
 
         await middleware.InvokeAsync(context);
 
         context.Response.StatusCode.Should().Be(StatusCodes.Status400BadRequest);
         var problem = problemDetails.Problems.Should().ContainSingle().Subject;
-        problem.Title.Should().Be("Ошибка валидации");
-        problem.Detail.Should().Be("Некорректные данные!");
+        problem.Title.Should().Be("Некорректный запрос");
+        problem.Detail.Should().Be("Один или несколько параметров не прошли валидацию.");
+        problem.Instance.Should().Be("/events");
+        problem.Should().BeOfType<HttpValidationProblemDetails>()
+            .Which.Errors.Should().ContainKey("Title");
     }
 
     [Fact]

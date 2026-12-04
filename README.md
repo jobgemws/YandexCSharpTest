@@ -91,7 +91,7 @@ Query-параметры (все опциональны, применяются 
 | `page` | `int` | `1` | Номер запрашиваемой страницы (начиная с 1) |
 | `pageSize` | `int` | `10` | Количество элементов на странице (от 1 до 100) |
 
-Даты в query-параметрах можно передавать с часовым поясом (`Z` или смещение). Даты без пояса трактуются как UTC.
+Даты в query-параметрах можно передавать с часовым поясом (`Z` или смещение). Даты без пояса трактуются как UTC. Если `from` позже `to`, возвращается `400 Bad Request` с пояснением в `errors.from`.
 
 Ответ `200 OK` — страница событий и метаданные пагинации:
 
@@ -121,7 +121,7 @@ Query-параметры (все опциональны, применяются 
 | `pageSize` | Запрошенный размер страницы |
 | `count` | Количество элементов на текущей странице |
 
-Ошибка `400 Bad Request` возвращается, если `page < 1`, `pageSize < 1` или `pageSize > 100`.
+Ошибка `400 Bad Request` возвращается, если `page < 1`, `pageSize < 1`, `pageSize > 100` или `from` позже `to`. Те же правила сервис проверяет защитно и при прямом вызове `EventService.GetAllAsync` в обход HTTP.
 
 ```bash
 # Все события (первая страница, 10 элементов)
@@ -211,7 +211,7 @@ curl -X DELETE http://localhost:5198/events/002d2439-4516-4aff-aba8-5069eb9110a7
 
 | Статус | Когда возвращается |
 |---|---|
-| `400 Bad Request` | Ошибки валидации тела/параметров, некорректный JSON, неверный формат query-параметров, недопустимые `page`/`pageSize` |
+| `400 Bad Request` | Ошибки валидации тела/параметров, некорректный JSON, неверный формат query-параметров, недопустимые `page`/`pageSize`, `from` позже `to` |
 | `404 Not Found` | Событие или маршрут не найдены |
 | `405 Method Not Allowed` | HTTP-метод не поддерживается для ресурса |
 | `415 Unsupported Media Type` | Неподдерживаемый `Content-Type` тела запроса |
@@ -244,8 +244,10 @@ curl -X DELETE http://localhost:5198/events/002d2439-4516-4aff-aba8-5069eb9110a7
 ```json
 {
   "type": "https://tools.ietf.org/html/rfc9110#section-15.5.1",
-  "title": "Один или несколько параметров не прошли валидацию!",
+  "title": "Некорректный запрос",
   "status": 400,
+  "detail": "Один или несколько параметров не прошли валидацию.",
+  "instance": "/events",
   "errors": {
     "EndAt": ["Поле EndAt должно быть позже StartAt!"]
   },
@@ -264,8 +266,10 @@ curl -X DELETE http://localhost:5198/events/002d2439-4516-4aff-aba8-5069eb9110a7
 ```json
 {
   "type": "https://tools.ietf.org/html/rfc9110#section-15.5.1",
-  "title": "Один или несколько параметров не прошли валидацию!",
+  "title": "Некорректный запрос",
   "status": 400,
+  "detail": "Один или несколько параметров не прошли валидацию.",
+  "instance": "/events",
   "errors": {
     "StartAt": ["Поле StartAt должно содержать часовой пояс: укажите смещение (например, 2026-11-17T14:00:00+03:00) или суффикс Z (2026-11-17T11:00:00Z)!"]
   },
@@ -279,20 +283,24 @@ curl -X DELETE http://localhost:5198/events/002d2439-4516-4aff-aba8-5069eb9110a7
 |---|---|
 | `SolutionEvents.slnx` | Корневое решение (API + тесты) |
 | `EventsApi/Program.cs` | Точка входа, настройка DI, Swagger и middleware |
-| `EventsApi/Endpoints/EventEndpoints.cs` | REST-эндпоинты (`/events`), валидация параметров пагинации |
+| `EventsApi/Endpoints/EventEndpoints.cs` | REST-эндпоинты (`/events`), валидация параметров фильтрации и пагинации |
 | `EventsApi/Models/Event.cs` | Доменная модель события |
 | `EventsApi/Models/EventDto.cs` | Входная модель (запрос) с правилами валидации |
 | `EventsApi/Models/EventResponse.cs` | Модель ответа API и маппинг из доменной модели |
 | `EventsApi/Models/EventFilter.cs` | Параметры фильтрации списка событий |
+| `EventsApi/Models/PaginationLimits.cs` | Границы пагинации, общие для эндпоинта и сервиса |
+| `EventsApi/Models/EventQueryValidator.cs` | Проверка параметров фильтрации и пагинации `GET /events` |
 | `EventsApi/Models/PaginatedResult.cs` | Результат постраничной выборки |
 | `EventsApi/Models/DateTimeExtensions.cs` | Приведение дат к UTC (`ToUtc`) |
 | `EventsApi/Services/IEventService.cs` | Интерфейс сервиса событий |
 | `EventsApi/Services/EventService.cs` | Реализация сервиса: CRUD, фильтрация и пагинация |
 | `EventsApi/Filters/ValidationFilter.cs` | Фильтр валидации входных моделей |
 | `EventsApi/Exceptions/NotFoundException.cs` | Исключение «ресурс не найден» → `404` |
+| `EventsApi/Exceptions/ValidationException.cs` | Исключение валидации с ошибками по полям → `400` |
 | `EventsApi/Middleware/ExceptionHandlingMiddleware.cs` | Глобальная обработка необработанных исключений |
 | `EventsApi/Middleware/ProblemDetailsMapper.cs` | Маппинг исключений и статус-кодов в ошибки |
 | `EventsApi/Middleware/ProblemDetailsResponse.cs` | Формирование ответа `ProblemDetails` |
+| `EventsApi/Middleware/ValidationProblemResult.cs` | Единый `400`-ответ с ошибками валидации из фильтров и эндпоинтов |
 | `EventsApi/Middleware/ProblemDetailsStatusCodePagesExtensions.cs` | `ProblemDetails` для ответов без тела |
 | `EventsApi/Swagger/LocalizedResponseDescriptionsOperationFilter.cs` | Русскоязычные описания ответов в Swagger |
 | `EventService.Tests/` | Юнит- и интеграционные тесты |

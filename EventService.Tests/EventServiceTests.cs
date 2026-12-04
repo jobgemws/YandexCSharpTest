@@ -168,11 +168,12 @@ public class EventServiceTests
     }
 
     [Fact]
-    public async Task GetAllAsync_FilterByFromAfterTo_ReturnsEmptyPage()
+    public async Task GetAllAsync_FilterByFromEqualToTo_ReturnsEmptyPage()
     {
         var service = await CreateServiceWithThreeDailyEventsAsync();
 
-        var result = await service.GetAllAsync(new EventFilter { From = At(20), To = At(19) });
+        // Равные границы допустимы: from должен быть строго позже to, чтобы считаться ошибкой
+        var result = await service.GetAllAsync(new EventFilter { From = At(18), To = At(18) });
 
         result.TotalCount.Should().Be(0);
         result.Items.Should().BeEmpty();

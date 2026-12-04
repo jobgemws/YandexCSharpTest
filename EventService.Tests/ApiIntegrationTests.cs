@@ -52,8 +52,31 @@ public class ApiIntegrationTests
         using var json = await ReadJsonAsync(response);
         var root = json.RootElement;
         root.GetProperty("status").GetInt32().Should().Be(400);
-        root.GetProperty("title").GetString().Should().NotBeNullOrWhiteSpace();
+        root.GetProperty("title").GetString().Should().Be("Некорректный запрос");
+        root.GetProperty("detail").GetString().Should().NotBeNullOrWhiteSpace();
+        root.GetProperty("instance").GetString().Should().Be("/events");
         root.GetProperty("errors").GetProperty(field).GetArrayLength().Should().Be(1);
+        root.TryGetProperty("traceId", out _).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task GetEvents_FromAfterTo_Returns400ProblemDetails()
+    {
+        await using var factory = new WebApplicationFactory<Program>();
+        using var client = factory.CreateClient();
+
+        var response = await client.GetAsync(
+            "/events?from=2026-11-20T00:00:00Z&to=2026-11-19T00:00:00Z");
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        response.Content.Headers.ContentType?.MediaType.Should().Be("application/problem+json");
+
+        using var json = await ReadJsonAsync(response);
+        var root = json.RootElement;
+        root.GetProperty("status").GetInt32().Should().Be(400);
+        root.GetProperty("title").GetString().Should().Be("Некорректный запрос");
+        root.GetProperty("instance").GetString().Should().Be("/events");
+        root.GetProperty("errors").GetProperty("from").GetArrayLength().Should().Be(1);
         root.TryGetProperty("traceId", out _).Should().BeTrue();
     }
 
@@ -146,7 +169,11 @@ public class ApiIntegrationTests
         using var json = await ReadJsonAsync(response);
         var root = json.RootElement;
         root.GetProperty("status").GetInt32().Should().Be(400);
+        root.GetProperty("title").GetString().Should().Be("Некорректный запрос");
+        root.GetProperty("detail").GetString().Should().NotBeNullOrWhiteSpace();
+        root.GetProperty("instance").GetString().Should().Be("/events");
         root.GetProperty("errors").GetProperty("Title").GetArrayLength().Should().Be(1);
+        root.TryGetProperty("traceId", out _).Should().BeTrue();
     }
 
     [Fact]

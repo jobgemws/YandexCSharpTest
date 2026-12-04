@@ -83,7 +83,7 @@ public sealed class ExceptionHandlingMiddleware
     /// <param name="exception">Перехваченное исключение</param>
     private async Task WriteProblemDetailsAsync(HttpContext context, Exception exception)
     {
-        var (statusCode, title, detail) = ProblemDetailsMapper.MapException(
+        var (statusCode, title, detail, errors) = ProblemDetailsMapper.MapException(
             exception,
             _environment.IsDevelopment());
 
@@ -107,6 +107,12 @@ public sealed class ExceptionHandlingMiddleware
 
         context.Response.StatusCode = statusCode;
 
-        await ProblemDetailsResponse.WriteAsync(_problemDetails, context, statusCode, title, detail);
+        await ProblemDetailsResponse.WriteAsync(
+            _problemDetails,
+            context,
+            statusCode,
+            title,
+            detail,
+            errors);
     }
 }

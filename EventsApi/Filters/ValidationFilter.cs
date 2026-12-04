@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using EventsApi.Middleware;
 
 namespace EventsApi.Filters;
 
@@ -27,7 +28,7 @@ public class ValidationFilter<T> : IEndpointFilter
                 [typeof(T).Name] = [$"Требуется тело запроса типа {typeof(T).Name}!"],
             };
 
-            return Results.ValidationProblem(missingBodyErrors, title: "Некорректный запрос!");
+            return new ValidationProblemResult(missingBodyErrors);
         }
 
         var validationResults = new List<ValidationResult>();
@@ -41,7 +42,7 @@ public class ValidationFilter<T> : IEndpointFilter
                     g => g.Key,
                     g => g.Select(r => r.ErrorMessage ?? "Некорректное значение!").ToArray());
 
-            return Results.ValidationProblem(errors, title: "Один или несколько параметров не прошли валидацию!");
+            return new ValidationProblemResult(errors);
         }
 
         return await next(context);

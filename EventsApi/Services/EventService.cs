@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.ComponentModel.DataAnnotations;
 using EventsApi.Models;
+using ValidationException = EventsApi.Exceptions.ValidationException;
 
 namespace EventsApi.Services;
 
@@ -23,13 +24,24 @@ public class EventService : IEventService
     /// <param name="pageSize">Количество элементов на странице</param>
     /// <param name="cancellationToken">Токен отмены</param>
     /// <returns>Страница событий вместе с общим количеством записей, удовлетворяющих фильтру</returns>
+    /// <exception cref="ValidationException">
+    /// Параметры фильтрации или пагинации некорректны
+    /// </exception>
     public Task<PaginatedResult<Event>> GetAllAsync(
         EventFilter? filter = null,
-        int page = 1,
-        int pageSize = 10,
+        int page = PaginationLimits.DefaultPage,
+        int pageSize = PaginationLimits.DefaultPageSize,
         CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
+
+        // Защитная валидация: сервис не полагается только на проверку в эндпоинте
+        var queryErrors = EventQueryValidator.Validate(filter, page, pageSize);
+
+        if (queryErrors.Count > 0)
+        {
+            throw new ValidationException(queryErrors);
+        }
 
         IEnumerable<Event> query = _events.Values;
 
@@ -43,12 +55,13 @@ public class EventService : IEventService
                 query = query.Where(e => e.Title.Contains(title, StringComparison.OrdinalIgnoreCase));
             }
 
-            // Начало события не раньше указанной даты
+            // Начало события не раньше указанной даты.
+            // События хранятся в UTC, поэтому переводим только границу фильтра
             if (filter.From is { } from)
             {
                 var fromUtc = from.ToUtc();
 
-                query = query.Where(e => e.StartAt.ToUtc() >= fromUtc);
+                query = query.Where(e => e.StartAt >= fromUtc);
             }
 
             // Окончание события не позже указанной даты
@@ -56,17 +69,16 @@ public class EventService : IEventService
             {
                 var toUtc = to.ToUtc();
 
-                query = query.Where(e => e.EndAt.ToUtc() <= toUtc);
+                query = query.Where(e => e.EndAt <= toUtc);
             }
         }
 
-        // Материализуем отфильтрованную выборку один раз: и для подсчёта общего количества,
-        // и для выборки страницы
-        var ordered = query
-            .OrderBy(e => e.StartAt.ToUtc())
-            .ToList();
+        // Сортировку, подсчёт и выборку страницы формулируем отдельными запросами:
+        // это переводится в SQL (ORDER BY / COUNT / OFFSET-FETCH) при переходе на EF,
+        // без выгрузки всей отфильтрованной выборки в память приложения
+        var ordered = query.OrderBy(e => e.StartAt);
 
-        var totalCount = ordered.Count;
+        var totalCount = ordered.Count();
 
         // (page - 1) * pageSize считаем в long, чтобы не переполнить int
         // на запросах с очень большим номером страницы
@@ -200,10 +212,14 @@ public class EventService : IEventService
             return;
         }
 
-        var message = string.Join(
-            " ",
-            results.Select(r => r.ErrorMessage ?? "Некорректные данные события!"));
+        var errors = results
+            .GroupBy(r => r.MemberNames.FirstOrDefault() ?? nameof(EventDto))
+            .ToDictionary(
+                group => group.Key,
+                group => group
+                    .Select(r => r.ErrorMessage ?? "Некорректные данные события!")
+                    .ToArray());
 
-        throw new ValidationException(message);
+        throw new ValidationException(errors);
     }
 }

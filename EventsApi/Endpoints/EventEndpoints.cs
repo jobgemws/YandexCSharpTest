@@ -1,5 +1,6 @@
 using EventsApi.Exceptions;
 using EventsApi.Filters;
+using EventsApi.Middleware;
 using EventsApi.Models;
 using EventsApi.Services;
 
@@ -10,11 +11,6 @@ namespace EventsApi.Endpoints;
 /// </summary>
 public static class EventEndpoints
 {
-    /// <summary>
-    /// Максимально допустимый размер страницы
-    /// </summary>
-    private const int MaxPageSize = 100;
-
     /// <summary>
     /// Регистрирует эндпоинты событий по маршруту <c>/events</c>
     /// </summary>
@@ -60,30 +56,14 @@ public static class EventEndpoints
         [AsParameters] EventFilter filter,
         IEventService service,
         CancellationToken ct,
-        int page = 1,
-        int pageSize = 10)
+        int page = PaginationLimits.DefaultPage,
+        int pageSize = PaginationLimits.DefaultPageSize)
     {
-        var paginationErrors = new Dictionary<string, string[]>();
+        var validationErrors = EventQueryValidator.Validate(filter, page, pageSize);
 
-        if (page < 1)
+        if (validationErrors.Count > 0)
         {
-            paginationErrors["page"] = ["Поле page должно быть не меньше 1!"];
-        }
-
-        if (pageSize < 1)
-        {
-            paginationErrors["pageSize"] = ["Поле pageSize должно быть не меньше 1!"];
-        }
-        else if (pageSize > MaxPageSize)
-        {
-            paginationErrors["pageSize"] = [$"Поле pageSize должно быть не больше {MaxPageSize}!"];
-        }
-
-        if (paginationErrors.Count > 0)
-        {
-            return Results.ValidationProblem(
-                paginationErrors,
-                title: "Один или несколько параметров не прошли валидацию!");
+            return new ValidationProblemResult(validationErrors);
         }
 
         var result = await service.GetAllAsync(filter, page, pageSize, ct);

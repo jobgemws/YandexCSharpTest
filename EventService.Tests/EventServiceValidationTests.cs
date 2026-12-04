@@ -1,4 +1,5 @@
-using System.ComponentModel.DataAnnotations;
+using EventsApi.Exceptions;
+using EventsApi.Models;
 using EventsApi.Services;
 using FluentAssertions;
 
@@ -37,8 +38,12 @@ public class EventServiceValidationTests
 
         Func<Task> act = () => service.CreateAsync(invalidDto);
 
-        await act.Should().ThrowAsync<ValidationException>()
-            .WithMessage("*Title*");
+        var exception = (await act.Should().ThrowAsync<ValidationException>()).Which;
+
+        exception.Message.Should().Contain("Title");
+        exception.Errors.Should().ContainKey("Title")
+            .WhoseValue.Should().ContainSingle()
+            .Which.Should().Contain("Title");
 
         var all = await service.GetAllAsync();
         all.Items.Should().BeEmpty();
@@ -120,6 +125,51 @@ public class EventServiceValidationTests
 
         await act.Should().ThrowAsync<ValidationException>()
             .WithMessage("*255*");
+    }
+
+    [Theory]
+    [InlineData(0, 10, "page")]
+    [InlineData(-1, 10, "page")]
+    [InlineData(1, 0, "pageSize")]
+    [InlineData(1, -5, "pageSize")]
+    [InlineData(1, PaginationLimits.MaxPageSize + 1, "pageSize")]
+    public async Task GetAllAsync_InvalidPagination_ThrowsValidationException(
+        int page,
+        int pageSize,
+        string field)
+    {
+        var service = new EventService();
+
+        Func<Task> act = () => service.GetAllAsync(page: page, pageSize: pageSize);
+
+        var exception = (await act.Should().ThrowAsync<ValidationException>()).Which;
+        exception.Errors.Should().ContainKey(field);
+    }
+
+    [Fact]
+    public async Task GetAllAsync_FromAfterTo_ThrowsValidationException()
+    {
+        var service = new EventService();
+        var filter = new EventFilter
+        {
+            From = new DateTime(2026, 11, 20, 9, 0, 0, DateTimeKind.Utc),
+            To = new DateTime(2026, 11, 19, 9, 0, 0, DateTimeKind.Utc),
+        };
+
+        Func<Task> act = () => service.GetAllAsync(filter);
+
+        var exception = (await act.Should().ThrowAsync<ValidationException>()).Which;
+        exception.Errors.Should().ContainKey("from");
+    }
+
+    [Fact]
+    public async Task GetAllAsync_MaxPageSize_IsAccepted()
+    {
+        var service = new EventService();
+
+        var result = await service.GetAllAsync(pageSize: PaginationLimits.MaxPageSize);
+
+        result.PageSize.Should().Be(PaginationLimits.MaxPageSize);
     }
 
     [Fact]

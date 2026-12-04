@@ -1,5 +1,5 @@
-using System.ComponentModel.DataAnnotations;
 using EventsApi.Exceptions;
+using ValidationException = EventsApi.Exceptions.ValidationException;
 
 namespace EventsApi.Middleware;
 
@@ -7,40 +7,62 @@ namespace EventsApi.Middleware;
 /// Единый маппинг ошибок приложения в элементы ответа Problem Details.
 /// <para>
 /// Используется и <see cref="ExceptionHandlingMiddleware"/>, и обработчиком
-/// статус-кодов без тела, чтобы заголовки и описания ошибок не расходились
-/// между разными источниками ошибок.
+/// статус-кодов без тела, и результатами валидации, чтобы заголовки и описания
+/// ошибок не расходились между разными источниками ошибок.
 /// </para>
 /// </summary>
 public static class ProblemDetailsMapper
 {
     /// <summary>
-    /// Сопоставляет тип исключения с HTTP-статусом, заголовком и сообщением ошибки
+    /// Заголовок для всех ответов <c>400 Bad Request</c>
+    /// </summary>
+    public const string BadRequestTitle = "Некорректный запрос";
+
+    /// <summary>
+    /// Описание ошибки валидации. Детали по полям возвращаются в поле <c>errors</c>
+    /// </summary>
+    public const string ValidationErrorDetail =
+        "Один или несколько параметров не прошли валидацию.";
+
+    /// <summary>
+    /// Сопоставляет тип исключения с HTTP-статусом, заголовком, сообщением ошибки
+    /// и, для ошибок валидации, ошибками по полям
     /// </summary>
     /// <param name="exception">Перехваченное исключение</param>
     /// <param name="isDevelopment">Показывать ли детали непредвиденных ошибок</param>
-    /// <returns>Кортеж из HTTP-статуса, заголовка и сообщения об ошибке</returns>
-    public static (int StatusCode, string Title, string Detail) MapException(
+    /// <returns>
+    /// Кортеж из HTTP-статуса, заголовка, сообщения об ошибке и (опционально)
+    /// словаря ошибок по полям
+    /// </returns>
+    public static (
+        int StatusCode,
+        string Title,
+        string Detail,
+        IReadOnlyDictionary<string, string[]>? Errors) MapException(
         Exception exception,
         bool isDevelopment) => exception switch
     {
         NotFoundException => (
             StatusCodes.Status404NotFound,
             "Ресурс не найден",
-            exception.Message),
+            exception.Message,
+            null),
 
-        ValidationException => (
+        ValidationException validationException => (
             StatusCodes.Status400BadRequest,
-            "Ошибка валидации",
-            exception.Message),
+            BadRequestTitle,
+            ValidationErrorDetail,
+            validationException.Errors),
 
         BadHttpRequestException badRequest => (
             badRequest.StatusCode,
-            "Некорректный запрос",
+            BadRequestTitle,
             // Сообщение framework содержит английский текст и внутренние типы,
             // поэтому клиенту отдаём нейтральное описание; исходная ошибка
             // остаётся в логе
             "Не удалось обработать запрос: проверьте формат параметров " +
-            "и корректность тела запроса."),
+            "и корректность тела запроса.",
+            null),
 
         // Непредвиденные ошибки: детали показываем только в development,
         // чтобы не раскрывать внутреннее устройство приложения
@@ -49,7 +71,8 @@ public static class ProblemDetailsMapper
             "Внутренняя ошибка сервера",
             isDevelopment
                 ? exception.Message
-                : "Произошла непредвиденная ошибка. Повторите попытку позднее."),
+                : "Произошла непредвиденная ошибка. Повторите попытку позднее.",
+            null),
     };
 
     /// <summary>
@@ -60,7 +83,7 @@ public static class ProblemDetailsMapper
     public static (string Title, string Detail) MapStatusCode(int statusCode) => statusCode switch
     {
         StatusCodes.Status400BadRequest => (
-            "Некорректный запрос",
+            BadRequestTitle,
             "Запрос не может быть обработан: параметры или тело запроса некорректны."),
 
         StatusCodes.Status404NotFound => (
