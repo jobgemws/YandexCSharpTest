@@ -1,4 +1,6 @@
+using EventsApi.Exceptions;
 using EventsApi.Filters;
+using EventsApi.Middleware;
 using EventsApi.Models;
 using EventsApi.Services;
 
@@ -18,11 +20,12 @@ public static class EventEndpoints
         var group = app.MapGroup("/events");
 
         group.MapGet("/", GetAllEvents)
-            .Produces<IEnumerable<EventResponse>>(StatusCodes.Status200OK);
+            .Produces<PaginatedResult<EventResponse>>(StatusCodes.Status200OK)
+            .ProducesValidationProblem();
 
         group.MapGet("/{id:guid}", GetEventById)
             .Produces<EventResponse>(StatusCodes.Status200OK)
-            .Produces(StatusCodes.Status404NotFound);
+            .ProducesProblem(StatusCodes.Status404NotFound);
 
         group.MapPost("/", CreateEvent)
             .AddEndpointFilter<ValidationFilter<EventDto>>()
@@ -32,24 +35,39 @@ public static class EventEndpoints
         group.MapPut("/{id:guid}", UpdateEvent)
             .AddEndpointFilter<ValidationFilter<EventDto>>()
             .Produces<EventResponse>(StatusCodes.Status200OK)
-            .Produces(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesValidationProblem();
 
         group.MapDelete("/{id:guid}", DeleteEvent)
             .Produces(StatusCodes.Status204NoContent)
-            .Produces(StatusCodes.Status404NotFound);
+            .ProducesProblem(StatusCodes.Status404NotFound);
     }
 
     /// <summary>
-    /// Возвращает список всех событий
+    /// Возвращает страницу событий с необязательной фильтрацией
     /// </summary>
+    /// <param name="filter">Параметры фильтрации: поиск по названию и диапазон дат</param>
     /// <param name="service">Сервис событий</param>
     /// <param name="ct">Токен отмены запроса</param>
-    /// <returns>HTTP 200 со списком событий</returns>
-    private static async Task<IResult> GetAllEvents(IEventService service, CancellationToken ct)
+    /// <param name="page">Номер возвращаемой страницы (по умолчанию 1)</param>
+    /// <param name="pageSize">Количество элементов на странице (по умолчанию 10, максимум 100)</param>
+    /// <returns>HTTP 200 со страницей событий и метаданными пагинации, либо HTTP 400 при некорректных параметрах пагинации</returns>
+    private static async Task<IResult> GetAllEvents(
+        [AsParameters] EventFilter filter,
+        IEventService service,
+        CancellationToken ct,
+        int page = PaginationLimits.DefaultPage,
+        int pageSize = PaginationLimits.DefaultPageSize)
     {
-        var events = await service.GetAllAsync(ct);
-        return Results.Ok(events.Select(EventResponse.FromEvent));
+        var validationErrors = EventQueryValidator.Validate(filter, page, pageSize);
+
+        if (validationErrors.Count > 0)
+        {
+            return new ValidationProblemResult(validationErrors);
+        }
+
+        var result = await service.GetAllAsync(filter, page, pageSize, ct);
+        return Results.Ok(result.Map(EventResponse.FromEvent));
     }
 
     /// <summary>
@@ -61,8 +79,10 @@ public static class EventEndpoints
     /// <returns>HTTP 200 с событием, либо HTTP 404, если событие не найдено</returns>
     private static async Task<IResult> GetEventById(Guid id, IEventService service, CancellationToken ct)
     {
-        var @event = await service.GetByIdAsync(id, ct);
-        return @event is null ? Results.NotFound() : Results.Ok(EventResponse.FromEvent(@event));
+        var @event = await service.GetByIdAsync(id, ct)
+            ?? throw new NotFoundException($"Событие с идентификатором {id} не найдено!");
+
+        return Results.Ok(EventResponse.FromEvent(@event));
     }
 
     /// <summary>
@@ -88,8 +108,10 @@ public static class EventEndpoints
     /// <returns>HTTP 200 с обновлённым событием, HTTP 404, если событие не найдено, либо HTTP 400 при ошибке валидации</returns>
     private static async Task<IResult> UpdateEvent(Guid id, EventDto dto, IEventService service, CancellationToken ct)
     {
-        var updated = await service.UpdateAsync(id, dto, ct);
-        return updated is null ? Results.NotFound() : Results.Ok(EventResponse.FromEvent(updated));
+        var updated = await service.UpdateAsync(id, dto, ct)
+            ?? throw new NotFoundException($"Событие с идентификатором {id} не найдено!");
+
+        return Results.Ok(EventResponse.FromEvent(updated));
     }
 
     /// <summary>
@@ -102,6 +124,12 @@ public static class EventEndpoints
     private static async Task<IResult> DeleteEvent(Guid id, IEventService service, CancellationToken ct)
     {
         var deleted = await service.DeleteAsync(id, ct);
-        return deleted ? Results.NoContent() : Results.NotFound();
+
+        if (!deleted)
+        {
+            throw new NotFoundException($"Событие с идентификатором {id} не найдено!");
+        }
+
+        return Results.NoContent();
     }
 }

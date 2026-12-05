@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using EventsApi.Middleware;
 
 namespace EventsApi.Filters;
 
@@ -22,7 +23,12 @@ public class ValidationFilter<T> : IEndpointFilter
 
         if (dto is null)
         {
-            return Results.BadRequest(new { error = $"Требуется тело запроса типа {typeof(T).Name}!" });
+            var missingBodyErrors = new Dictionary<string, string[]>
+            {
+                [typeof(T).Name] = [$"Требуется тело запроса типа {typeof(T).Name}!"],
+            };
+
+            return new ValidationProblemResult(missingBodyErrors);
         }
 
         var validationResults = new List<ValidationResult>();
@@ -36,7 +42,7 @@ public class ValidationFilter<T> : IEndpointFilter
                     g => g.Key,
                     g => g.Select(r => r.ErrorMessage ?? "Некорректное значение!").ToArray());
 
-            return Results.ValidationProblem(errors, title: "Один или несколько параметров не прошли валидацию!");
+            return new ValidationProblemResult(errors);
         }
 
         return await next(context);
