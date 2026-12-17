@@ -1,4 +1,6 @@
-namespace EventsApi.Models;
+using EventsApi.Extensions;
+
+namespace EventsApi.Dto;
 
 /// <summary>
 /// Единая проверка query-параметров <c>GET /events</c>: фильтрации и пагинации.

@@ -1,4 +1,4 @@
-using EventsApi.Models;
+using EventsApi.Extensions;
 using FluentAssertions;
 
 namespace EventsApi.Tests;

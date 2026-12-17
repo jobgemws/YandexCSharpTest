@@ -1,4 +1,4 @@
-using EventsApi.Models;
+using EventsApi.Entities;
 using Microsoft.Extensions.Options;
 
 namespace EventsApi.Services;
@@ -36,6 +36,11 @@ public class BookingProcessingService : BackgroundService
     /// <param name="stoppingToken">Токен остановки приложения</param>
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        _logger.LogInformation(
+            "Фоновая обработка бронирований запущена. Интервал опроса: {PollingInterval}, задержка обработки: {ProcessingDelay}",
+            _options.PollingInterval,
+            _options.ProcessingDelay);
+
         while (!stoppingToken.IsCancellationRequested)
         {
             try
@@ -60,6 +65,8 @@ public class BookingProcessingService : BackgroundService
                 break;
             }
         }
+
+        _logger.LogInformation("Фоновая обработка бронирований остановлена");
     }
 
     /// <summary>
@@ -70,8 +77,20 @@ public class BookingProcessingService : BackgroundService
     {
         var pendingBookings = await _bookingService.GetPendingBookingsAsync(stoppingToken);
 
+        if (pendingBookings.Count == 0)
+        {
+            return;
+        }
+
+        _logger.LogDebug("Найдено броней в статусе Pending: {Count}", pendingBookings.Count);
+
         foreach (var booking in pendingBookings)
         {
+            _logger.LogInformation(
+                "Начата обработка брони {BookingId} (событие {EventId})",
+                booking.Id,
+                booking.EventId);
+
             // Искусственная задержка имитирует обращение к внешней системе
             await Task.Delay(_options.ProcessingDelay, stoppingToken);
 
@@ -81,13 +100,17 @@ public class BookingProcessingService : BackgroundService
                 DateTime.UtcNow,
                 stoppingToken);
 
-            if (updated is not null)
+            if (updated is null)
             {
-                _logger.LogInformation(
-                    "Бронь {BookingId} обработана, статус: {Status}",
-                    updated.Id,
-                    updated.Status);
+                _logger.LogWarning("Бронь {BookingId} не найдена при сохранении результата обработки", booking.Id);
+                continue;
             }
+
+            _logger.LogInformation(
+                "Бронь {BookingId} обработана, статус: {Status}, время обработки: {ProcessedAt:O}",
+                updated.Id,
+                updated.Status,
+                updated.ProcessedAt);
         }
     }
 }

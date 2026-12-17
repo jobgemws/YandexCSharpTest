@@ -1,7 +1,7 @@
 using EventsApi.Exceptions;
 using EventsApi.Filters;
 using EventsApi.Middleware;
-using EventsApi.Models;
+using EventsApi.Dto;
 using EventsApi.Services;
 
 namespace EventsApi.Endpoints;

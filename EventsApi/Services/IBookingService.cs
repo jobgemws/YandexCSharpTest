@@ -1,4 +1,4 @@
-using EventsApi.Models;
+using EventsApi.Entities;
 
 namespace EventsApi.Services;
 
@@ -14,6 +14,7 @@ public interface IBookingService
     /// <param name="eventId">Идентификатор события</param>
     /// <param name="cancellationToken">Токен отмены</param>
     /// <returns>Созданная бронь</returns>
+    /// <exception cref="Exceptions.NotFoundException">Событие с указанным идентификатором не найдено</exception>
     Task<Booking> CreateBookingAsync(Guid eventId, CancellationToken cancellationToken = default);
 
     /// <summary>

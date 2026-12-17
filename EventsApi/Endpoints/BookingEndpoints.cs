@@ -1,5 +1,5 @@
 using EventsApi.Exceptions;
-using EventsApi.Models;
+using EventsApi.Dto;
 using EventsApi.Services;
 
 namespace EventsApi.Endpoints;
@@ -28,20 +28,15 @@ public static class BookingEndpoints
     /// Создаёт бронь на событие
     /// </summary>
     /// <param name="id">Идентификатор события (GUID)</param>
-    /// <param name="eventService">Сервис событий</param>
     /// <param name="bookingService">Сервис бронирований</param>
     /// <param name="ct">Токен отмены запроса</param>
     /// <returns>HTTP 202 с созданной бронью и заголовком Location, либо HTTP 404, если событие не найдено</returns>
     private static async Task<IResult> BookEvent(
         Guid id,
-        IEventService eventService,
         IBookingService bookingService,
         CancellationToken ct)
     {
-        var @event = await eventService.GetByIdAsync(id, ct)
-            ?? throw new NotFoundException($"Событие с идентификатором {id} не найдено!");
-
-        var booking = await bookingService.CreateBookingAsync(@event.Id, ct);
+        var booking = await bookingService.CreateBookingAsync(id, ct);
 
         return Results.Accepted($"/bookings/{booking.Id}", BookingResponse.FromBooking(booking));
     }

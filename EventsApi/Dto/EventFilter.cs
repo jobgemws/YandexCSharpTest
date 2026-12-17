@@ -1,6 +1,6 @@
 using Microsoft.AspNetCore.Mvc;
 
-namespace EventsApi.Models;
+namespace EventsApi.Dto;
 
 /// <summary>
 /// Параметры фильтрации списка событий. Все параметры опциональны и применяются совместно (логическое И)

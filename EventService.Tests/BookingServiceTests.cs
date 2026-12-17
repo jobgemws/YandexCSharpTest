@@ -1,4 +1,6 @@
-using EventsApi.Models;
+using EventsApi.DataAccess;
+using EventsApi.Entities;
+using EventsApi.Exceptions;
 using EventsApi.Services;
 using FluentAssertions;
 
@@ -9,15 +11,38 @@ namespace EventsApi.Tests;
 /// </summary>
 public class BookingServiceTests
 {
-    [Fact]
-    public async Task CreateBookingAsync_SetsPendingStatusUniqueIdAndCurrentCreatedAt()
+    /// <summary>
+    /// Создаёт сервис бронирований на основе реального сервиса событий и хранилища в памяти
+    /// </summary>
+    private static BookingService CreateService(out EventService eventService)
     {
-        var service = new BookingService();
-        var eventId = Guid.NewGuid();
+        eventService = new EventService();
+        return new BookingService(new InMemoryBookingStore(), eventService);
+    }
+
+    /// <summary>
+    /// Создаёт событие и возвращает его идентификатор
+    /// </summary>
+    private static async Task<Guid> CreateEventAsync(EventService eventService)
+    {
+        var created = await eventService.CreateAsync(TestData.CreateDto());
+        return created.Id;
+    }
+
+    // ---------- Успешные сценарии ----------
+
+    [Fact]
+    public async Task CreateBookingAsync_ExistingEvent_ReturnsPendingBooking()
+    {
+        // Arrange
+        var service = CreateService(out var eventService);
+        var eventId = await CreateEventAsync(eventService);
         var before = DateTime.UtcNow;
 
+        // Act
         var booking = await service.CreateBookingAsync(eventId);
 
+        // Assert
         var after = DateTime.UtcNow;
 
         booking.Id.Should().NotBe(Guid.Empty);
@@ -29,80 +54,143 @@ public class BookingServiceTests
     }
 
     [Fact]
-    public async Task CreateBookingAsync_EachBookingGetsUniqueId()
+    public async Task CreateBookingAsync_MultipleBookingsForSameEvent_AllHaveUniqueIds()
     {
-        var service = new BookingService();
-        var eventId = Guid.NewGuid();
+        // Arrange
+        var service = CreateService(out var eventService);
+        var eventId = await CreateEventAsync(eventService);
 
-        var first = await service.CreateBookingAsync(eventId);
-        var second = await service.CreateBookingAsync(eventId);
+        // Act
+        var bookings = new List<Booking>();
 
-        first.Id.Should().NotBe(second.Id);
+        for (var i = 0; i < 5; i++)
+        {
+            bookings.Add(await service.CreateBookingAsync(eventId));
+        }
+
+        // Assert
+        bookings.Select(b => b.Id).Should().OnlyHaveUniqueItems();
+        bookings.Should().OnlyContain(b => b.EventId == eventId);
+        bookings.Should().OnlyContain(b => b.Status == BookingStatus.Pending);
     }
 
     [Fact]
-    public async Task CreateBookingAsync_StoresBooking()
+    public async Task GetBookingByIdAsync_ExistingBooking_ReturnsCorrectInfo()
     {
-        var service = new BookingService();
+        // Arrange
+        var service = CreateService(out var eventService);
+        var eventId = await CreateEventAsync(eventService);
+        var created = await service.CreateBookingAsync(eventId);
 
-        var created = await service.CreateBookingAsync(Guid.NewGuid());
-        var stored = await service.GetBookingByIdAsync(created.Id);
+        // Act
+        var found = await service.GetBookingByIdAsync(created.Id);
 
-        stored.Should().NotBeNull();
-        stored!.Id.Should().Be(created.Id);
-        stored.EventId.Should().Be(created.EventId);
+        // Assert
+        found.Should().NotBeNull();
+        found!.Id.Should().Be(created.Id);
+        found.EventId.Should().Be(eventId);
+        found.Status.Should().Be(BookingStatus.Pending);
+        found.CreatedAt.Should().Be(created.CreatedAt);
+        found.ProcessedAt.Should().BeNull();
     }
 
-    [Fact]
-    public async Task GetBookingByIdAsync_UnknownId_ReturnsNull()
+    [Theory]
+    [InlineData(BookingStatus.Confirmed)]
+    [InlineData(BookingStatus.Rejected)]
+    public async Task GetBookingByIdAsync_AfterStatusChange_ReflectsUpdatedStatus(BookingStatus newStatus)
     {
-        var service = new BookingService();
+        // Arrange
+        var service = CreateService(out var eventService);
+        var eventId = await CreateEventAsync(eventService);
+        var created = await service.CreateBookingAsync(eventId);
+        var processedAt = new DateTime(2026, 11, 17, 12, 0, 0, DateTimeKind.Utc);
 
-        var found = await service.GetBookingByIdAsync(Guid.NewGuid());
+        // Act
+        var updated = await service.MarkProcessedAsync(created.Id, newStatus, processedAt);
+        var found = await service.GetBookingByIdAsync(created.Id);
 
-        found.Should().BeNull();
+        // Assert
+        updated.Should().NotBeNull();
+        found.Should().NotBeNull();
+        found!.Status.Should().Be(newStatus);
+        found.ProcessedAt.Should().Be(processedAt);
+        found.CreatedAt.Should().Be(created.CreatedAt);
+        found.EventId.Should().Be(created.EventId);
     }
 
     [Fact]
     public async Task GetPendingBookingsAsync_ReturnsOnlyPendingBookings()
     {
-        var service = new BookingService();
-        var pending = await service.CreateBookingAsync(Guid.NewGuid());
-        var processed = await service.CreateBookingAsync(Guid.NewGuid());
+        // Arrange
+        var service = CreateService(out var eventService);
+        var eventId = await CreateEventAsync(eventService);
+        var pending = await service.CreateBookingAsync(eventId);
+        var processed = await service.CreateBookingAsync(eventId);
         await service.MarkProcessedAsync(processed.Id, BookingStatus.Confirmed, DateTime.UtcNow);
 
+        // Act
         var result = await service.GetPendingBookingsAsync();
 
+        // Assert
         result.Select(b => b.Id).Should().Equal(pending.Id);
     }
 
+    // ---------- Неуспешные сценарии ----------
+
     [Fact]
-    public async Task MarkProcessedAsync_ExistingBooking_UpdatesStatusAndProcessedAt()
+    public async Task CreateBookingAsync_UnknownEvent_ThrowsNotFoundException()
     {
-        var service = new BookingService();
-        var created = await service.CreateBookingAsync(Guid.NewGuid());
-        var processedAt = new DateTime(2026, 11, 17, 12, 0, 0, DateTimeKind.Utc);
+        // Arrange
+        var service = CreateService(out _);
+        var eventId = Guid.NewGuid();
 
-        var updated = await service.MarkProcessedAsync(created.Id, BookingStatus.Confirmed, processedAt);
+        // Act
+        var act = () => service.CreateBookingAsync(eventId);
 
-        updated.Should().NotBeNull();
-        updated!.Status.Should().Be(BookingStatus.Confirmed);
-        updated.ProcessedAt.Should().Be(processedAt);
+        // Assert
+        await act.Should().ThrowAsync<NotFoundException>()
+            .WithMessage($"*{eventId}*");
+    }
 
-        var stored = await service.GetBookingByIdAsync(created.Id);
-        stored!.Status.Should().Be(BookingStatus.Confirmed);
-        stored.ProcessedAt.Should().Be(processedAt);
-        stored.CreatedAt.Should().Be(created.CreatedAt);
-        stored.EventId.Should().Be(created.EventId);
+    [Fact]
+    public async Task CreateBookingAsync_DeletedEvent_ThrowsNotFoundException()
+    {
+        // Arrange
+        var service = CreateService(out var eventService);
+        var eventId = await CreateEventAsync(eventService);
+        (await eventService.DeleteAsync(eventId)).Should().BeTrue();
+
+        // Act
+        var act = () => service.CreateBookingAsync(eventId);
+
+        // Assert
+        await act.Should().ThrowAsync<NotFoundException>()
+            .WithMessage($"*{eventId}*");
+    }
+
+    [Fact]
+    public async Task GetBookingByIdAsync_UnknownId_ReturnsNull()
+    {
+        // Arrange
+        var service = CreateService(out _);
+
+        // Act
+        var found = await service.GetBookingByIdAsync(Guid.NewGuid());
+
+        // Assert
+        found.Should().BeNull();
     }
 
     [Fact]
     public async Task MarkProcessedAsync_UnknownId_ReturnsNull()
     {
-        var service = new BookingService();
+        // Arrange
+        var service = CreateService(out _);
 
+        // Act
         var updated = await service.MarkProcessedAsync(Guid.NewGuid(), BookingStatus.Confirmed, DateTime.UtcNow);
 
+        // Assert
         updated.Should().BeNull();
     }
 }

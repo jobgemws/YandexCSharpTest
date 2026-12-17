@@ -1,6 +1,8 @@
+using EventsApi.Extensions;
+
 using System.ComponentModel.DataAnnotations;
 
-namespace EventsApi.Models;
+namespace EventsApi.Dto;
 
 /// <summary>
 /// Входная модель события с правилами валидации

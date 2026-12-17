@@ -1,6 +1,8 @@
 using System.Collections.Concurrent;
 using System.ComponentModel.DataAnnotations;
-using EventsApi.Models;
+using EventsApi.Dto;
+using EventsApi.Entities;
+using EventsApi.Extensions;
 using ValidationException = EventsApi.Exceptions.ValidationException;
 
 namespace EventsApi.Services;

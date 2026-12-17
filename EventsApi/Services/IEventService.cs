@@ -1,4 +1,5 @@
-using EventsApi.Models;
+using EventsApi.Dto;
+using EventsApi.Entities;
 
 namespace EventsApi.Services;
 

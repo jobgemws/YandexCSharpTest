@@ -1,4 +1,4 @@
-namespace EventsApi.Models;
+namespace EventsApi.Entities;
 
 /// <summary>
 /// Статус бронирования

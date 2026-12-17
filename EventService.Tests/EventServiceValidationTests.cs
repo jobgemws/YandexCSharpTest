@@ -1,5 +1,6 @@
 using EventsApi.Exceptions;
-using EventsApi.Models;
+using EventsApi.Dto;
+using EventsApi.Entities;
 using EventsApi.Services;
 using FluentAssertions;
 

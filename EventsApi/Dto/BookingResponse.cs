@@ -1,6 +1,8 @@
+using EventsApi.Entities;
+
 using System.Text.Json.Serialization;
 
-namespace EventsApi.Models;
+namespace EventsApi.Dto;
 
 /// <summary>
 /// Модель брони, возвращаемая в ответах API

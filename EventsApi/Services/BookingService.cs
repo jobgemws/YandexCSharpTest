@@ -1,5 +1,6 @@
-using System.Collections.Concurrent;
-using EventsApi.Models;
+using EventsApi.DataAccess;
+using EventsApi.Entities;
+using EventsApi.Exceptions;
 
 namespace EventsApi.Services;
 
@@ -8,7 +9,19 @@ namespace EventsApi.Services;
 /// </summary>
 public class BookingService : IBookingService
 {
-    private readonly ConcurrentDictionary<Guid, Booking> _bookings = new();
+    private readonly IBookingStore _store;
+    private readonly IEventService _eventService;
+
+    /// <summary>
+    /// Создаёт сервис бронирований
+    /// </summary>
+    /// <param name="store">Хранилище бронирований</param>
+    /// <param name="eventService">Сервис событий (проверка существования события при бронировании)</param>
+    public BookingService(IBookingStore store, IEventService eventService)
+    {
+        _store = store;
+        _eventService = eventService;
+    }
 
     /// <summary>
     /// Создаёт новую бронь для события. Идентификатор генерируется сервисом,
@@ -18,22 +31,20 @@ public class BookingService : IBookingService
     /// <param name="eventId">Идентификатор события</param>
     /// <param name="cancellationToken">Токен отмены</param>
     /// <returns>Созданная бронь</returns>
-    public Task<Booking> CreateBookingAsync(Guid eventId, CancellationToken cancellationToken = default)
+    /// <exception cref="NotFoundException">Событие с указанным идентификатором не найдено</exception>
+    public async Task<Booking> CreateBookingAsync(Guid eventId, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        var booking = new Booking
+        if (await _eventService.GetByIdAsync(eventId, cancellationToken) is null)
         {
-            Id = Guid.NewGuid(),
-            EventId = eventId,
-            Status = BookingStatus.Pending,
-            CreatedAt = DateTime.UtcNow,
-            ProcessedAt = null,
-        };
+            throw new NotFoundException($"Событие с идентификатором {eventId} не найдено!");
+        }
 
-        _bookings[booking.Id] = booking;
+        var booking = Booking.CreatePending(eventId);
+        _store.Add(booking);
 
-        return Task.FromResult(booking);
+        return booking;
     }
 
     /// <summary>
@@ -46,8 +57,7 @@ public class BookingService : IBookingService
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        _bookings.TryGetValue(bookingId, out var booking);
-        return Task.FromResult(booking);
+        return Task.FromResult(_store.GetById(bookingId));
     }
 
     /// <summary>
@@ -59,11 +69,7 @@ public class BookingService : IBookingService
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        IReadOnlyList<Booking> pending = _bookings.Values
-            .Where(b => b.Status == BookingStatus.Pending)
-            .ToList();
-
-        return Task.FromResult(pending);
+        return Task.FromResult(_store.GetPending());
     }
 
     /// <summary>
@@ -80,30 +86,30 @@ public class BookingService : IBookingService
         DateTime processedAt,
         CancellationToken cancellationToken = default)
     {
-        while (true)
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var updated = _store.Update(bookingId, existing =>
         {
-            cancellationToken.ThrowIfCancellationRequested();
+            var copy = existing.Clone();
 
-            if (!_bookings.TryGetValue(bookingId, out var existing))
+            switch (status)
             {
-                return Task.FromResult<Booking?>(null);
+                case BookingStatus.Confirmed:
+                    copy.Confirm(processedAt);
+                    break;
+                case BookingStatus.Rejected:
+                    copy.Reject(processedAt);
+                    break;
+                default:
+                    throw new ArgumentOutOfRangeException(
+                        nameof(status),
+                        status,
+                        "Обработать бронь можно только в статус Confirmed или Rejected!");
             }
 
-            var updated = new Booking
-            {
-                Id = existing.Id,
-                EventId = existing.EventId,
-                Status = status,
-                CreatedAt = existing.CreatedAt,
-                ProcessedAt = processedAt,
-            };
+            return copy;
+        });
 
-            // TryUpdate сравнивает текущее значение со ссылкой existing: если запись
-            // заменили между TryGetValue и TryUpdate, повторим попытку с актуальным состоянием
-            if (_bookings.TryUpdate(bookingId, updated, existing))
-            {
-                return Task.FromResult<Booking?>(updated);
-            }
-        }
+        return Task.FromResult(updated);
     }
 }

@@ -1,4 +1,4 @@
-namespace EventsApi.Models;
+namespace EventsApi.Extensions;
 
 /// <summary>
 /// Приведение дат к UTC

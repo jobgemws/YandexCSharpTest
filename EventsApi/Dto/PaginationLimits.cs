@@ -1,4 +1,4 @@
-namespace EventsApi.Models;
+namespace EventsApi.Dto;
 
 /// <summary>
 /// Границы и значения по умолчанию для пагинации списка событий.
