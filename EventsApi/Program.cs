@@ -31,6 +31,7 @@ app.UseMiddleware<ExceptionHandlingMiddleware>();
 app.UseProblemDetailsStatusCodePages();
 
 app.MapEventEndpoints();
+app.MapBookingEndpoints();
 
 app.UseSwagger();
 app.UseSwaggerUI();
