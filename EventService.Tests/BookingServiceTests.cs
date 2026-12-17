@@ -10,13 +10,13 @@ namespace EventsApi.Tests;
 public class BookingServiceTests
 {
     [Fact]
-    public async Task CreateAsync_SetsPendingStatusUniqueIdAndCurrentCreatedAt()
+    public async Task CreateBookingAsync_SetsPendingStatusUniqueIdAndCurrentCreatedAt()
     {
         var service = new BookingService();
         var eventId = Guid.NewGuid();
         var before = DateTime.UtcNow;
 
-        var booking = await service.CreateAsync(eventId);
+        var booking = await service.CreateBookingAsync(eventId);
 
         var after = DateTime.UtcNow;
 
@@ -29,24 +29,24 @@ public class BookingServiceTests
     }
 
     [Fact]
-    public async Task CreateAsync_EachBookingGetsUniqueId()
+    public async Task CreateBookingAsync_EachBookingGetsUniqueId()
     {
         var service = new BookingService();
         var eventId = Guid.NewGuid();
 
-        var first = await service.CreateAsync(eventId);
-        var second = await service.CreateAsync(eventId);
+        var first = await service.CreateBookingAsync(eventId);
+        var second = await service.CreateBookingAsync(eventId);
 
         first.Id.Should().NotBe(second.Id);
     }
 
     [Fact]
-    public async Task CreateAsync_StoresBooking()
+    public async Task CreateBookingAsync_StoresBooking()
     {
         var service = new BookingService();
 
-        var created = await service.CreateAsync(Guid.NewGuid());
-        var stored = await service.GetByIdAsync(created.Id);
+        var created = await service.CreateBookingAsync(Guid.NewGuid());
+        var stored = await service.GetBookingByIdAsync(created.Id);
 
         stored.Should().NotBeNull();
         stored!.Id.Should().Be(created.Id);
@@ -54,25 +54,12 @@ public class BookingServiceTests
     }
 
     [Fact]
-    public async Task GetByIdAsync_UnknownId_ReturnsNull()
+    public async Task GetBookingByIdAsync_UnknownId_ReturnsNull()
     {
         var service = new BookingService();
 
-        var found = await service.GetByIdAsync(Guid.NewGuid());
+        var found = await service.GetBookingByIdAsync(Guid.NewGuid());
 
         found.Should().BeNull();
-    }
-
-    [Fact]
-    public async Task GetAllAsync_ReturnsAllCreatedBookings()
-    {
-        var service = new BookingService();
-        var first = await service.CreateAsync(Guid.NewGuid());
-        var second = await service.CreateAsync(Guid.NewGuid());
-
-        var all = await service.GetAllAsync();
-
-        all.Should().HaveCount(2);
-        all.Select(b => b.Id).Should().Contain(new[] { first.Id, second.Id });
     }
 }

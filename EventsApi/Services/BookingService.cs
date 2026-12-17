@@ -18,7 +18,7 @@ public class BookingService : IBookingService
     /// <param name="eventId">Идентификатор события</param>
     /// <param name="cancellationToken">Токен отмены</param>
     /// <returns>Созданная бронь</returns>
-    public Task<Booking> CreateAsync(Guid eventId, CancellationToken cancellationToken = default)
+    public Task<Booking> CreateBookingAsync(Guid eventId, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
@@ -39,27 +39,14 @@ public class BookingService : IBookingService
     /// <summary>
     /// Возвращает бронь по идентификатору
     /// </summary>
-    /// <param name="id">Идентификатор брони</param>
+    /// <param name="bookingId">Идентификатор брони</param>
     /// <param name="cancellationToken">Токен отмены</param>
     /// <returns>Бронь либо <see langword="null"/>, если она не найдена</returns>
-    public Task<Booking?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
+    public Task<Booking?> GetBookingByIdAsync(Guid bookingId, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        _bookings.TryGetValue(id, out var booking);
+        _bookings.TryGetValue(bookingId, out var booking);
         return Task.FromResult(booking);
-    }
-
-    /// <summary>
-    /// Возвращает все брони
-    /// </summary>
-    /// <param name="cancellationToken">Токен отмены</param>
-    /// <returns>Список всех броней</returns>
-    public Task<IReadOnlyList<Booking>> GetAllAsync(CancellationToken cancellationToken = default)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-
-        IReadOnlyList<Booking> bookings = _bookings.Values.ToList();
-        return Task.FromResult(bookings);
     }
 }

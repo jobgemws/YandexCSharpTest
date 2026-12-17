@@ -14,20 +14,13 @@ public interface IBookingService
     /// <param name="eventId">Идентификатор события</param>
     /// <param name="cancellationToken">Токен отмены</param>
     /// <returns>Созданная бронь</returns>
-    Task<Booking> CreateAsync(Guid eventId, CancellationToken cancellationToken = default);
+    Task<Booking> CreateBookingAsync(Guid eventId, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Возвращает бронь по идентификатору
     /// </summary>
-    /// <param name="id">Идентификатор брони</param>
+    /// <param name="bookingId">Идентификатор брони</param>
     /// <param name="cancellationToken">Токен отмены</param>
     /// <returns>Бронь либо <see langword="null"/>, если она не найдена</returns>
-    Task<Booking?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default);
-
-    /// <summary>
-    /// Возвращает все брони
-    /// </summary>
-    /// <param name="cancellationToken">Токен отмены</param>
-    /// <returns>Список всех броней</returns>
-    Task<IReadOnlyList<Booking>> GetAllAsync(CancellationToken cancellationToken = default);
+    Task<Booking?> GetBookingByIdAsync(Guid bookingId, CancellationToken cancellationToken = default);
 }
