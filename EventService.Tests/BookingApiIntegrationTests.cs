@@ -3,6 +3,8 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using FluentAssertions;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.DependencyInjection;
+using EventsApi.Services;
 
 namespace EventsApi.Tests;
 
@@ -100,6 +102,47 @@ public class BookingApiIntegrationTests
         using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         json.RootElement.GetProperty("status").GetInt32().Should().Be(404);
         json.RootElement.GetProperty("instance").GetString().Should().Be($"/bookings/{bookingId}");
+    }
+
+    [Fact]
+    public async Task PostBook_AfterBackgroundProcessing_StatusBecomesConfirmed()
+    {
+        await using var factory = new WebApplicationFactory<Program>()
+            .WithWebHostBuilder(builder => builder.ConfigureServices(services =>
+                services.Configure<BookingProcessorOptions>(options =>
+                {
+                    options.PollingInterval = TimeSpan.FromMilliseconds(50);
+                    options.ProcessingDelay = TimeSpan.FromMilliseconds(100);
+                })));
+        using var client = factory.CreateClient();
+        var eventId = await CreateEventAsync(client);
+
+        var bookResponse = await client.PostAsync($"/events/{eventId}/book", null);
+        using var createdJson = JsonDocument.Parse(await bookResponse.Content.ReadAsStringAsync());
+        var bookingId = createdJson.RootElement.GetProperty("id").GetGuid();
+
+        string? status = null;
+        JsonElement root = default;
+
+        var deadline = DateTime.UtcNow.AddSeconds(5);
+
+        while (DateTime.UtcNow < deadline)
+        {
+            var response = await client.GetAsync($"/bookings/{bookingId}");
+            using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            root = json.RootElement.Clone();
+            status = root.GetProperty("status").GetString();
+
+            if (status == "Confirmed")
+            {
+                break;
+            }
+
+            await Task.Delay(50);
+        }
+
+        status.Should().Be("Confirmed");
+        root.GetProperty("processedAt").ValueKind.Should().Be(JsonValueKind.String);
     }
 
     [Fact]

@@ -62,4 +62,47 @@ public class BookingServiceTests
 
         found.Should().BeNull();
     }
+
+    [Fact]
+    public async Task GetPendingBookingsAsync_ReturnsOnlyPendingBookings()
+    {
+        var service = new BookingService();
+        var pending = await service.CreateBookingAsync(Guid.NewGuid());
+        var processed = await service.CreateBookingAsync(Guid.NewGuid());
+        await service.MarkProcessedAsync(processed.Id, BookingStatus.Confirmed, DateTime.UtcNow);
+
+        var result = await service.GetPendingBookingsAsync();
+
+        result.Select(b => b.Id).Should().Equal(pending.Id);
+    }
+
+    [Fact]
+    public async Task MarkProcessedAsync_ExistingBooking_UpdatesStatusAndProcessedAt()
+    {
+        var service = new BookingService();
+        var created = await service.CreateBookingAsync(Guid.NewGuid());
+        var processedAt = new DateTime(2026, 11, 17, 12, 0, 0, DateTimeKind.Utc);
+
+        var updated = await service.MarkProcessedAsync(created.Id, BookingStatus.Confirmed, processedAt);
+
+        updated.Should().NotBeNull();
+        updated!.Status.Should().Be(BookingStatus.Confirmed);
+        updated.ProcessedAt.Should().Be(processedAt);
+
+        var stored = await service.GetBookingByIdAsync(created.Id);
+        stored!.Status.Should().Be(BookingStatus.Confirmed);
+        stored.ProcessedAt.Should().Be(processedAt);
+        stored.CreatedAt.Should().Be(created.CreatedAt);
+        stored.EventId.Should().Be(created.EventId);
+    }
+
+    [Fact]
+    public async Task MarkProcessedAsync_UnknownId_ReturnsNull()
+    {
+        var service = new BookingService();
+
+        var updated = await service.MarkProcessedAsync(Guid.NewGuid(), BookingStatus.Confirmed, DateTime.UtcNow);
+
+        updated.Should().BeNull();
+    }
 }

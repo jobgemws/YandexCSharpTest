@@ -49,4 +49,61 @@ public class BookingService : IBookingService
         _bookings.TryGetValue(bookingId, out var booking);
         return Task.FromResult(booking);
     }
+
+    /// <summary>
+    /// Возвращает все брони со статусом <see cref="BookingStatus.Pending"/>
+    /// </summary>
+    /// <param name="cancellationToken">Токен отмены</param>
+    /// <returns>Список необработанных броней</returns>
+    public Task<IReadOnlyList<Booking>> GetPendingBookingsAsync(CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        IReadOnlyList<Booking> pending = _bookings.Values
+            .Where(b => b.Status == BookingStatus.Pending)
+            .ToList();
+
+        return Task.FromResult(pending);
+    }
+
+    /// <summary>
+    /// Переводит бронь в указанный статус и заполняет время обработки
+    /// </summary>
+    /// <param name="bookingId">Идентификатор брони</param>
+    /// <param name="status">Новый статус брони</param>
+    /// <param name="processedAt">Дата и время обработки (в UTC)</param>
+    /// <param name="cancellationToken">Токен отмены</param>
+    /// <returns>Обновлённая бронь либо <see langword="null"/>, если она не найдена</returns>
+    public Task<Booking?> MarkProcessedAsync(
+        Guid bookingId,
+        BookingStatus status,
+        DateTime processedAt,
+        CancellationToken cancellationToken = default)
+    {
+        while (true)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            if (!_bookings.TryGetValue(bookingId, out var existing))
+            {
+                return Task.FromResult<Booking?>(null);
+            }
+
+            var updated = new Booking
+            {
+                Id = existing.Id,
+                EventId = existing.EventId,
+                Status = status,
+                CreatedAt = existing.CreatedAt,
+                ProcessedAt = processedAt,
+            };
+
+            // TryUpdate сравнивает текущее значение со ссылкой existing: если запись
+            // заменили между TryGetValue и TryUpdate, повторим попытку с актуальным состоянием
+            if (_bookings.TryUpdate(bookingId, updated, existing))
+            {
+                return Task.FromResult<Booking?>(updated);
+            }
+        }
+    }
 }

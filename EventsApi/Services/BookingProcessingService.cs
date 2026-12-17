@@ -1,0 +1,93 @@
+using EventsApi.Models;
+using Microsoft.Extensions.Options;
+
+namespace EventsApi.Services;
+
+/// <summary>
+/// Фоновый сервис обработки бронирований: периодически находит брони в статусе
+/// <see cref="BookingStatus.Pending"/>, имитирует обращение к внешней системе
+/// и переводит бронь в <see cref="BookingStatus.Confirmed"/>
+/// </summary>
+public class BookingProcessingService : BackgroundService
+{
+    private readonly IBookingService _bookingService;
+    private readonly BookingProcessorOptions _options;
+    private readonly ILogger<BookingProcessingService> _logger;
+
+    /// <summary>
+    /// Создаёт фоновый сервис обработки бронирований
+    /// </summary>
+    /// <param name="bookingService">Сервис бронирований</param>
+    /// <param name="options">Настройки опроса и обработки</param>
+    /// <param name="logger">Логгер</param>
+    public BookingProcessingService(
+        IBookingService bookingService,
+        IOptions<BookingProcessorOptions> options,
+        ILogger<BookingProcessingService> logger)
+    {
+        _bookingService = bookingService;
+        _options = options.Value;
+        _logger = logger;
+    }
+
+    /// <summary>
+    /// Основной цикл фоновой обработки
+    /// </summary>
+    /// <param name="stoppingToken">Токен остановки приложения</param>
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            try
+            {
+                await ProcessPendingBookingsAsync(stoppingToken);
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                break;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Ошибка при обработке бронирований");
+            }
+
+            try
+            {
+                await Task.Delay(_options.PollingInterval, stoppingToken);
+            }
+            catch (OperationCanceledException)
+            {
+                break;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Обрабатывает все брони в статусе <see cref="BookingStatus.Pending"/>
+    /// </summary>
+    /// <param name="stoppingToken">Токен остановки приложения</param>
+    private async Task ProcessPendingBookingsAsync(CancellationToken stoppingToken)
+    {
+        var pendingBookings = await _bookingService.GetPendingBookingsAsync(stoppingToken);
+
+        foreach (var booking in pendingBookings)
+        {
+            // Искусственная задержка имитирует обращение к внешней системе
+            await Task.Delay(_options.ProcessingDelay, stoppingToken);
+
+            var updated = await _bookingService.MarkProcessedAsync(
+                booking.Id,
+                BookingStatus.Confirmed,
+                DateTime.UtcNow,
+                stoppingToken);
+
+            if (updated is not null)
+            {
+                _logger.LogInformation(
+                    "Бронь {BookingId} обработана, статус: {Status}",
+                    updated.Id,
+                    updated.Status);
+            }
+        }
+    }
+}
