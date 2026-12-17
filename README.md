@@ -1,6 +1,6 @@
 # EventsApi
 
-Простой REST API для управления событиями на ASP.NET Core (minimal API). Приложение хранит события в памяти (без базы данных) и предоставляет Swagger UI для интерактивного тестирования.
+Простой REST API для управления событиями и бронированиями на ASP.NET Core (minimal API). Приложение хранит события и брони в памяти (без базы данных), предоставляет Swagger UI для интерактивного тестирования и выполняет отложенную фоновую обработку бронирований.
 
 ## Требования
 
@@ -59,7 +59,7 @@ dotnet test EventService.Tests/EventService.Tests.csproj
 dotnet test SolutionEvents.slnx --no-build
 ```
 
-Тесты покрывают сервис событий (CRUD, фильтрация, пагинация), валидацию входных моделей, глобальную обработку исключений, формат `ProblemDetails` и HTTP-слой через `WebApplicationFactory<Program>`.
+Тесты покрывают сервисы событий и бронирований (CRUD, фильтрация, пагинация, создание броней, смена статусов), доменную модель `Booking`, хранилище `InMemoryBookingStore`, фоновую обработку бронирований, валидацию входных моделей, глобальную обработку исключений, формат `ProblemDetails` и HTTP-слой через `WebApplicationFactory<Program>`.
 
 ## Модель события `Event`
 
@@ -73,9 +73,29 @@ dotnet test SolutionEvents.slnx --no-build
 
 > Дата и время в теле запроса передаются в формате ISO 8601 **с обязательным указанием часового пояса**: смещения (`2026-11-17T14:00:00+03:00`) или суффикса `Z` (`2026-11-17T11:00:00Z`). Значения без пояса (`2026-11-17T11:00:00`) отклоняются с `400 Bad Request`, так как по ним нельзя определить момент времени. В ответах API даты всегда возвращаются в UTC с суффиксом `Z`.
 
+## Модель брони `Booking`
+
+| Поле | Тип | Обязательное | Описание |
+|---|---|---|---|
+| `id` | `Guid` | да (генерируется автоматически) | Уникальный идентификатор брони |
+| `eventId` | `Guid` | да | Идентификатор события, к которому относится бронь |
+| `status` | `BookingStatus` | да | Текущий статус брони |
+| `createdAt` | `DateTime` | да (текущее время в UTC) | Дата и время создания брони |
+| `processedAt` | `DateTime?` | нет | Дата и время обработки брони (заполняется фоновым сервисом) |
+
+### Статусы `BookingStatus`
+
+| Статус | Описание |
+|---|---|
+| `Pending` | Бронь создана, ожидает обработки |
+| `Confirmed` | Бронь подтверждена |
+| `Rejected` | Бронь отклонена |
+
+В JSON-ответах статус передаётся строкой (`"Pending"`, `"Confirmed"`, `"Rejected"`).
+
 ## API
 
-Базовый адрес: `/events`.
+Базовые адреса: `/events`, `/bookings`.
 
 ### GET /events
 
@@ -193,6 +213,102 @@ curl -X PUT http://localhost:5198/events/002d2439-4516-4aff-aba8-5069eb9110a7 \
 curl -X DELETE http://localhost:5198/events/002d2439-4516-4aff-aba8-5069eb9110a7
 ```
 
+### POST /events/{id}/book
+
+Создать бронь для события. Бронь создаётся в статусе `Pending`, `id` и `createdAt` присваиваются автоматически. Ответ возвращается сразу, а обработка брони выполняется в фоне (см. «Фоновая обработка бронирований»).
+
+Ответы:
+- `202 Accepted` — бронь принята к обработке (в теле — созданная бронь, в заголовке `Location` — ссылка `/bookings/{bookingId}`);
+- `404 Not Found` — событие не найдено (в том числе если оно было удалено).
+
+```bash
+curl -i -X POST http://localhost:5198/events/002d2439-4516-4aff-aba8-5069eb9110a7/book
+```
+
+Пример ответа `202 Accepted`:
+
+```
+HTTP/1.1 202 Accepted
+Location: /bookings/4f0f15eb-85aa-4f2e-9f8a-6e3582f3aaf5
+Content-Type: application/json; charset=utf-8
+
+{
+  "id": "4f0f15eb-85aa-4f2e-9f8a-6e3582f3aaf5",
+  "eventId": "002d2439-4516-4aff-aba8-5069eb9110a7",
+  "status": "Pending",
+  "createdAt": "2026-12-17T18:53:21.6268509Z",
+  "processedAt": null
+}
+```
+
+### GET /bookings/{id}
+
+Получить текущее состояние брони по идентификатору.
+
+Ответы:
+- `200 OK` — бронь найдена (в теле — информация о брони с актуальным статусом);
+- `404 Not Found` — бронь не найдена.
+
+```bash
+curl http://localhost:5198/bookings/4f0f15eb-85aa-4f2e-9f8a-6e3582f3aaf5
+```
+
+Пример ответа после фоновой обработки:
+
+```json
+{
+  "id": "4f0f15eb-85aa-4f2e-9f8a-6e3582f3aaf5",
+  "eventId": "002d2439-4516-4aff-aba8-5069eb9110a7",
+  "status": "Confirmed",
+  "createdAt": "2026-12-17T18:53:21.6268509Z",
+  "processedAt": "2026-12-17T18:53:24.5310537Z"
+}
+```
+
+## Фоновая обработка бронирований
+
+Брони обрабатываются фоновым сервисом `BookingProcessingService` (`BackgroundService`), зарегистрированным через `AddHostedService`:
+
+1. Сервис периодически (раз в секунду, `BookingProcessorOptions.PollingInterval`) опрашивает хранилище на наличие броней в статусе `Pending`.
+2. Для каждой такой брони выдерживается искусственная задержка 2 секунды (`BookingProcessorOptions.ProcessingDelay`), имитирующая обращение к внешней системе.
+3. После задержки бронь переводится в статус `Confirmed` (в будущих спринтах логика выбора статуса будет расширена), поле `processedAt` заполняется текущим временем в UTC.
+4. Обновлённая бронь сохраняется в хранилище.
+
+Сервис корректно обрабатывает отмену (`CancellationToken`): при остановке приложения обработка прерывается без перевода брони в конечный статус. Ошибки обработки логируются через `ILogger`, цикл опроса при этом продолжается.
+
+## Пример сценария использования
+
+Полный сценарий бронирования события:
+
+```bash
+# 1. Создаём событие
+curl -s -X POST http://localhost:5198/events \
+  -H "Content-Type: application/json" \
+  -d '{
+    "title": "Дейлик",
+    "description": "Ежедневная планёрка",
+    "startAt": "2026-11-17T11:00:00Z",
+    "endAt": "2026-11-17T12:00:00Z"
+  }'
+# => 201 Created, {"id":"0424f2e9-acf9-42b8-aa32-ce6c4aa12b87", ...}
+
+# 2. Бронируем событие
+curl -i -X POST http://localhost:5198/events/0424f2e9-acf9-42b8-aa32-ce6c4aa12b87/book
+# => 202 Accepted, Location: /bookings/4f0f15eb-85aa-4f2e-9f8a-6e3582f3aaf5
+#    тело: {"status":"Pending","processedAt":null, ...}
+
+# 3. Сразу проверяем бронь — она ещё в статусе Pending
+curl http://localhost:5198/bookings/4f0f15eb-85aa-4f2e-9f8a-6e3582f3aaf5
+# => 200 OK, {"status":"Pending","processedAt":null, ...}
+
+# 4. Через несколько секунд проверяем снова — бронь обработана
+sleep 3
+curl http://localhost:5198/bookings/4f0f15eb-85aa-4f2e-9f8a-6e3582f3aaf5
+# => 200 OK, {"status":"Confirmed","processedAt":"2026-12-17T18:53:24.5310537Z", ...}
+```
+
+Тот же сценарий удобно выполнить через Swagger UI (`http://localhost:5198/swagger`): `POST /events` → `POST /events/{id}/book` → `GET /bookings/{id}` до и после ожидания.
+
 ## Формат ответа при ошибках
 
 Все ошибки возвращаются в едином формате `ProblemDetails` (RFC 7807/9110) с `Content-Type: application/problem+json`:
@@ -212,7 +328,7 @@ curl -X DELETE http://localhost:5198/events/002d2439-4516-4aff-aba8-5069eb9110a7
 | Статус | Когда возвращается |
 |---|---|
 | `400 Bad Request` | Ошибки валидации тела/параметров, некорректный JSON, неверный формат query-параметров, недопустимые `page`/`pageSize`, `from` позже `to` |
-| `404 Not Found` | Событие или маршрут не найдены |
+| `404 Not Found` | Событие, бронь или маршрут не найдены |
 | `405 Method Not Allowed` | HTTP-метод не поддерживается для ресурса |
 | `415 Unsupported Media Type` | Неподдерживаемый `Content-Type` тела запроса |
 | `500 Internal Server Error` | Непредвиденная ошибка (детали показываются только в `Development`) |
@@ -283,26 +399,22 @@ curl -X DELETE http://localhost:5198/events/002d2439-4516-4aff-aba8-5069eb9110a7
 |---|---|
 | `SolutionEvents.slnx` | Корневое решение (API + тесты) |
 | `EventsApi/Program.cs` | Точка входа, настройка DI, Swagger и middleware |
-| `EventsApi/Endpoints/EventEndpoints.cs` | REST-эндпоинты (`/events`), валидация параметров фильтрации и пагинации |
-| `EventsApi/Models/Event.cs` | Доменная модель события |
-| `EventsApi/Models/EventDto.cs` | Входная модель (запрос) с правилами валидации |
-| `EventsApi/Models/EventResponse.cs` | Модель ответа API и маппинг из доменной модели |
-| `EventsApi/Models/EventFilter.cs` | Параметры фильтрации списка событий |
-| `EventsApi/Models/PaginationLimits.cs` | Границы пагинации, общие для эндпоинта и сервиса |
-| `EventsApi/Models/EventQueryValidator.cs` | Проверка параметров фильтрации и пагинации `GET /events` |
-| `EventsApi/Models/PaginatedResult.cs` | Результат постраничной выборки |
-| `EventsApi/Models/DateTimeExtensions.cs` | Приведение дат к UTC (`ToUtc`) |
+| `EventsApi/Entities/` | Доменные сущности: `Event`, `Booking`, `BookingStatus` |
+| `EventsApi/Dto/` | DTO запросов и ответов, фильтры, пагинация и валидация query-параметров (`EventDto`, `EventResponse`, `EventFilter`, `EventQueryValidator`, `PaginationLimits`, `PaginatedResult`, `BookingRequest`, `BookingResponse`) |
+| `EventsApi/DataAccess/` | Хранилище бронирований в памяти: `IBookingStore`, `InMemoryBookingStore` |
+| `EventsApi/Endpoints/EventEndpoints.cs` | REST-эндпоинты событий (`/events`) |
+| `EventsApi/Endpoints/BookingEndpoints.cs` | REST-эндпоинты бронирований (`POST /events/{id}/book`, `GET /bookings/{id}`) |
 | `EventsApi/Services/IEventService.cs` | Интерфейс сервиса событий |
-| `EventsApi/Services/EventService.cs` | Реализация сервиса: CRUD, фильтрация и пагинация |
+| `EventsApi/Services/EventService.cs` | Реализация сервиса событий: CRUD, фильтрация и пагинация |
+| `EventsApi/Services/IBookingService.cs` | Интерфейс сервиса бронирований |
+| `EventsApi/Services/BookingService.cs` | Реализация сервиса бронирований: создание, получение, смена статуса |
+| `EventsApi/Services/BookingProcessingService.cs` | Фоновый сервис обработки броней (`BackgroundService`) |
+| `EventsApi/Services/BookingProcessorOptions.cs` | Настройки опроса и задержки фоновой обработки |
+| `EventsApi/Extensions/DateTimeExtensions.cs` | Приведение дат к UTC (`ToUtc`) |
 | `EventsApi/Filters/ValidationFilter.cs` | Фильтр валидации входных моделей |
-| `EventsApi/Exceptions/NotFoundException.cs` | Исключение «ресурс не найден» → `404` |
-| `EventsApi/Exceptions/ValidationException.cs` | Исключение валидации с ошибками по полям → `400` |
-| `EventsApi/Middleware/ExceptionHandlingMiddleware.cs` | Глобальная обработка необработанных исключений |
-| `EventsApi/Middleware/ProblemDetailsMapper.cs` | Маппинг исключений и статус-кодов в ошибки |
-| `EventsApi/Middleware/ProblemDetailsResponse.cs` | Формирование ответа `ProblemDetails` |
-| `EventsApi/Middleware/ValidationProblemResult.cs` | Единый `400`-ответ с ошибками валидации из фильтров и эндпоинтов |
-| `EventsApi/Middleware/ProblemDetailsStatusCodePagesExtensions.cs` | `ProblemDetails` для ответов без тела |
+| `EventsApi/Exceptions/` | Исключения `NotFoundException` (→ `404`) и `ValidationException` (→ `400`) |
+| `EventsApi/Middleware/` | Глобальная обработка ошибок и формирование `ProblemDetails` |
 | `EventsApi/Swagger/LocalizedResponseDescriptionsOperationFilter.cs` | Русскоязычные описания ответов в Swagger |
 | `EventService.Tests/` | Юнит- и интеграционные тесты |
 
-> Хранение реализовано в памяти. После перезапуска приложения все события очищаются.
+> Хранение реализовано в памяти. После перезапуска приложения все события и брони очищаются.
