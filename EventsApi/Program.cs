@@ -1,11 +1,15 @@
 using EventsApi.Endpoints;
 using EventsApi.Middleware;
 using EventsApi.Services;
+using EventsApi.DataAccess;
 using EventsApi.Swagger;
 
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddSingleton<IEventService, EventService>();
+builder.Services.AddSingleton<IBookingStore, InMemoryBookingStore>();
+builder.Services.AddSingleton<IBookingService, BookingService>();
+builder.Services.AddHostedService<BookingProcessingService>();
 
 builder.Services.AddProblemDetails();
 
@@ -30,6 +34,7 @@ app.UseMiddleware<ExceptionHandlingMiddleware>();
 app.UseProblemDetailsStatusCodePages();
 
 app.MapEventEndpoints();
+app.MapBookingEndpoints();
 
 app.UseSwagger();
 app.UseSwaggerUI();

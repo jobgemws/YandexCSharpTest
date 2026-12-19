@@ -1,4 +1,4 @@
-namespace EventsApi.Models;
+namespace EventsApi.Dto;
 
 /// <summary>
 /// Результат постраничной выборки

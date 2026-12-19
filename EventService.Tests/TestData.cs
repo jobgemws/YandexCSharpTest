@@ -1,4 +1,4 @@
-using EventsApi.Models;
+using EventsApi.Dto;
 
 namespace EventsApi.Tests;
 

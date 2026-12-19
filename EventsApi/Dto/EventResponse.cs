@@ -1,4 +1,6 @@
-namespace EventsApi.Models;
+using EventsApi.Entities;
+
+namespace EventsApi.Dto;
 
 /// <summary>
 /// Модель события, возвращаемая в ответах API

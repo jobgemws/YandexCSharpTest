@@ -14,6 +14,7 @@ public sealed class LocalizedResponseDescriptionsOperationFilter : IOperationFil
     {
         ["200"] = "Успешно",
         ["201"] = "Создано",
+        ["202"] = "Принято",
         ["204"] = "Без содержимого",
         ["400"] = "Некорректный запрос",
         ["404"] = "Ресурс не найден",

@@ -1,5 +1,5 @@
 using EventsApi.Filters;
-using EventsApi.Models;
+using EventsApi.Dto;
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 
