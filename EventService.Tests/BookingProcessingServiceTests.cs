@@ -128,6 +128,75 @@ public class BookingProcessingServiceTests
         logger.Entries.Should().Contain(e => e.Level == LogLevel.Error);
     }
 
+    [Fact]
+    public async Task StartAsync_BookingVanishedBeforeProcessing_SkipsItAndLogsWarning()
+    {
+        // Arrange: бронь возвращается в списке Pending, но к моменту обработки уже исчезла
+        var logger = new CapturingLogger();
+        var bookingService = new VanishingBookingService();
+        using var service = CreateService(
+            bookingService,
+            pollingInterval: TimeSpan.FromMilliseconds(20),
+            processingDelay: TimeSpan.FromMilliseconds(20),
+            logger: logger);
+
+        // Act
+        await service.StartAsync(CancellationToken.None);
+
+        var deadline = DateTime.UtcNow.AddSeconds(5);
+
+        while (DateTime.UtcNow < deadline && bookingService.PendingCalls == 0)
+        {
+            await Task.Delay(20);
+        }
+
+        await Task.Delay(100);
+        await service.StopAsync(CancellationToken.None);
+
+        // Assert: исчезнувшая бронь пропущена, попытки сохранить результат не было, предупреждение залогировано
+        bookingService.PendingCalls.Should().BeGreaterThan(0);
+        bookingService.MarkProcessedCalls.Should().Be(0);
+        logger.Entries.Should().Contain(e =>
+            e.Level == LogLevel.Warning && e.Message.Contains("исчезла до начала обработки"));
+    }
+
+    /// <summary>
+    /// Тестовая реализация <see cref="IBookingService"/>: возвращает бронь в списке Pending,
+    /// но при обращении по идентификатору сообщает, что она исчезла
+    /// </summary>
+    private sealed class VanishingBookingService : IBookingService
+    {
+        private readonly Booking _booking = Booking.CreatePending(Guid.NewGuid());
+        private int _pendingCalls;
+        private int _markProcessedCalls;
+
+        public int PendingCalls => Volatile.Read(ref _pendingCalls);
+
+        public int MarkProcessedCalls => Volatile.Read(ref _markProcessedCalls);
+
+        public Task<IReadOnlyList<Booking>> GetPendingBookingsAsync(CancellationToken cancellationToken = default)
+        {
+            Interlocked.Increment(ref _pendingCalls);
+            return Task.FromResult<IReadOnlyList<Booking>>([_booking]);
+        }
+
+        public Task<Booking> CreateBookingAsync(Guid eventId, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<Booking?> GetBookingByIdAsync(Guid bookingId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<Booking?>(null);
+
+        public Task<Booking?> MarkProcessedAsync(
+            Guid bookingId,
+            BookingStatus status,
+            DateTime processedAt,
+            CancellationToken cancellationToken = default)
+        {
+            Interlocked.Increment(ref _markProcessedCalls);
+            return Task.FromResult<Booking?>(null);
+        }
+    }
+
     /// <summary>
     /// Тестовая реализация <see cref="IBookingService"/>: первый вызов
     /// <see cref="GetPendingBookingsAsync"/> завершается ошибкой, последующие возвращают пустой список

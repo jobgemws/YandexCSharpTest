@@ -102,6 +102,40 @@ public class EventServiceTests
         (await service.DeleteAsync(created.Id)).Should().BeFalse();
     }
 
+    [Fact]
+    public async Task GetAllAsync_AfterDeletingEvent_ExcludesDeletedEventFromItemsAndTotal()
+    {
+        // Arrange
+        var service = new EventService();
+        var kept = await service.CreateAsync(TestData.CreateDto("Оставить", startAt: At(17)));
+        var removed = await service.CreateAsync(TestData.CreateDto("Удалить", startAt: At(18)));
+        (await service.DeleteAsync(removed.Id)).Should().BeTrue();
+
+        // Act
+        var result = await service.GetAllAsync();
+
+        // Assert
+        result.TotalCount.Should().Be(1);
+        result.Items.Should().ContainSingle().Which.Id.Should().Be(kept.Id);
+    }
+
+    [Fact]
+    public async Task UpdateAsync_DeletedEvent_ReturnsNullAndDoesNotRestoreIt()
+    {
+        // Arrange
+        var service = new EventService();
+        var created = await service.CreateAsync(TestData.CreateDto("Удалённое"));
+        (await service.DeleteAsync(created.Id)).Should().BeTrue();
+
+        // Act
+        var updated = await service.UpdateAsync(created.Id, TestData.CreateDto("Восстановленное"));
+
+        // Assert
+        updated.Should().BeNull();
+        (await service.GetByIdAsync(created.Id)).Should().BeNull();
+        (await service.GetAllAsync()).Items.Should().BeEmpty();
+    }
+
     // ---------- Фильтрация ----------
 
     private static async Task<EventService> CreateServiceWithThreeDailyEventsAsync()
@@ -326,5 +360,29 @@ public class EventServiceTests
 
         result.TotalCount.Should().Be(2);
         result.Items.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task GetAllAsync_AfterDeletingEventOnFirstPage_ShiftsRemainingPages()
+    {
+        // Arrange
+        var service = await CreateServiceWith12EventsAsync();
+        var all = await service.GetAllAsync(pageSize: PaginationLimits.MaxPageSize);
+        var firstId = all.Items[0].Id;
+        (await service.DeleteAsync(firstId)).Should().BeTrue();
+
+        // Act
+        var firstPage = await service.GetAllAsync(page: 1, pageSize: 10);
+        var secondPage = await service.GetAllAsync(page: 2, pageSize: 10);
+
+        // Assert
+        firstPage.TotalCount.Should().Be(11);
+        firstPage.Items.Should().HaveCount(10);
+        firstPage.Items.Should().NotContain(e => e.Id == firstId);
+        firstPage.Items[0].Title.Should().Be("Событие 01");
+        firstPage.Items[^1].Title.Should().Be("Событие 10");
+
+        secondPage.TotalCount.Should().Be(11);
+        secondPage.Items.Should().ContainSingle().Which.Title.Should().Be("Событие 11");
     }
 }

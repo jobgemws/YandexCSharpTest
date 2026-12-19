@@ -169,6 +169,25 @@ public class BookingServiceTests
     }
 
     [Fact]
+    public async Task GetPendingBookingsAsync_AfterEventDeleted_KeepsExistingPendingBooking()
+    {
+        // Arrange
+        var service = CreateService(out var eventService);
+        var eventId = await CreateEventAsync(eventService);
+        var booking = await service.CreateBookingAsync(eventId);
+        (await eventService.DeleteAsync(eventId)).Should().BeTrue();
+
+        // Act
+        var pending = await service.GetPendingBookingsAsync();
+        var found = await service.GetBookingByIdAsync(booking.Id);
+
+        // Assert
+        pending.Select(b => b.Id).Should().Equal(booking.Id);
+        found.Should().NotBeNull();
+        found!.Status.Should().Be(BookingStatus.Pending);
+    }
+
+    [Fact]
     public async Task GetBookingByIdAsync_UnknownId_ReturnsNull()
     {
         // Arrange

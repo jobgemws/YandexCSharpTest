@@ -86,6 +86,17 @@ public class BookingProcessingService : BackgroundService
 
         foreach (var booking in pendingBookings)
         {
+            // Бронь могла исчезнуть между получением списка Pending и началом обработки
+            var current = await _bookingService.GetBookingByIdAsync(booking.Id, stoppingToken);
+
+            if (current is null)
+            {
+                _logger.LogWarning(
+                    "Бронь {BookingId} исчезла до начала обработки и будет пропущена",
+                    booking.Id);
+                continue;
+            }
+
             _logger.LogInformation(
                 "Начата обработка брони {BookingId} (событие {EventId})",
                 booking.Id,
@@ -102,7 +113,9 @@ public class BookingProcessingService : BackgroundService
 
             if (updated is null)
             {
-                _logger.LogWarning("Бронь {BookingId} не найдена при сохранении результата обработки", booking.Id);
+                _logger.LogWarning(
+                    "Бронь {BookingId} исчезла во время обработки — результат не сохранён",
+                    booking.Id);
                 continue;
             }
 
